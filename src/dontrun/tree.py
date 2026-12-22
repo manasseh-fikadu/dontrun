@@ -169,7 +169,11 @@ class DirTree(BaseTree):
             path = prefix + child.name
             st = child.stat(follow_symlinks=False)
             if stat.S_ISLNK(st.st_mode):
-                yield path, st, str(Path(child.path).readlink())
+                target = str(Path(child.path).readlink())
+                if os.name == "nt":
+                    # Windows stores link targets with backslashes; paths here use "/".
+                    target = target.replace("\\", "/")
+                yield path, st, target
             elif stat.S_ISDIR(st.st_mode):
                 yield from self._walk(Path(child.path), path + "/")
             elif stat.S_ISREG(st.st_mode):
