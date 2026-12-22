@@ -20,7 +20,11 @@ def test_symlinked_hook_is_critical(clean_repo: Path, scan_json: Scan) -> None:
     code, report = scan_json(clean_repo)
 
     assert code == 2
-    assert rules(report) == {("critical", "git-hook", ".git/hooks/post-merge")}
+    assert rules(report) == {
+        ("critical", "git-hook", ".git/hooks/post-merge"),
+        # The script the hook links to is reported on its own too.
+        ("warning", "content-download-exec", "scripts/setup.sh"),
+    }
     assert report["findings"][0]["snippet"] == "symlink to ../../scripts/setup.sh"
 
 

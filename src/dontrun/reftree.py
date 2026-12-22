@@ -11,7 +11,7 @@ import unicodedata
 from dulwich.objects import Commit, Tree
 
 from dontrun.finding import Severity
-from dontrun.gitobjects import TYPE_NAMES, GitReadError, ObjectReader
+from dontrun.gitobjects import TYPE_NAMES, BudgetExceeded, GitReadError, ObjectReader
 from dontrun.tree import BaseTree, Entry, EntryKind, Limits
 
 MAX_TREE_DEPTH = 100
@@ -27,6 +27,9 @@ class RefTree(BaseTree):
         super().__init__(label, limits)
         self._reader = reader
         self._blobs: dict[str, str] = {}
+        self.content_memo = reader.content_memo
+        # Set when reads stopped at the total size limit; the scanner reports it once.
+        self.truncated = False
         commit_obj = reader.parse(commit, Commit)
         assert isinstance(commit_obj, Commit)
         self.tree_id = commit_obj.tree.decode()
@@ -42,7 +45,7 @@ class RefTree(BaseTree):
             try:
                 tree = self._reader.parse(sha, Tree)
             except GitReadError as err:
-                if depth == 0:
+                if depth == 0 or isinstance(err, BudgetExceeded):
                     raise
                 self._issue(Severity.WARNING, "unreadable", folder, f"not scanned: {err}")
                 continue
@@ -82,9 +85,17 @@ class RefTree(BaseTree):
                     self._blobs[path] = blob
                     self._entries[path] = Entry(path, EntryKind.FILE, None, stat.S_IMODE(mode))
 
+    def blob_id(self, path: str) -> str | None:
+        return self._blobs.get(path)
+
     def _blob(self, path: str, sha: str, limit: int) -> bytes | None:
+        if self.truncated:
+            return None
         try:
             type_num, data = self._reader.get(sha)
+        except BudgetExceeded:
+            self.truncated = True
+            return None
         except GitReadError as err:
             self._issue(Severity.WARNING, "unreadable", path, f"not scanned: {err}")
             return None
@@ -103,7 +114,9 @@ class RefTree(BaseTree):
         return self._blob(path, sha, self._limits.max_file_size)
 
 
-_INVISIBLE = {"​", "‌", "‍", "‎", "‏", "﻿", "‪", "‮"}
+_INVISIBLE = {
+    "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\ufeff", "\u202a", "\u202e",
+}  # fmt: skip
 
 
 def _unsafe_name(name: str) -> bool:

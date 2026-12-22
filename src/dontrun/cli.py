@@ -6,6 +6,7 @@ critical finding.
 """
 
 import argparse
+import fnmatch
 import os
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import NoReturn
 
 from dontrun import __version__
 from dontrun.report import exit_code, safe, to_json, to_text
+from dontrun.rules import RULES, Severity, rule_text
 from dontrun.scanner import scan_all
 from dontrun.tree import MIB, Limits, NotScannable, open_tree
 
@@ -33,7 +35,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "Report every place in a folder or zip where code could run on its own "
             "when you open, install, test or commit it. Reads files only; runs nothing."
         ),
-        epilog="Exit codes: 0 clean, 1 warnings, 2 critical, 3 couldn't scan.",
+        epilog=(
+            "Exit codes: 0 clean, 1 warnings, 2 critical, 3 couldn't scan. "
+            "Run 'dontrun explain' to list the rules, or 'dontrun explain RULE' for one."
+        ),
     )
     parser.add_argument("target", type=Path, help="folder or .zip to scan")
     parser.add_argument("--json", action="store_true", help="print JSON instead of text")
@@ -41,6 +46,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-branches",
         action="store_true",
         help="scan only the files as given, not every branch and tag in .git",
+    )
+    parser.add_argument(
+        "--min-severity",
+        choices=["warning", "critical"],
+        default="warning",
+        help="hide findings below this severity; the exit code follows what's shown",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="hide findings in paths matching GLOB, such as 'tests/*' (repeatable)",
     )
     parser.add_argument("--version", action="version", version=f"dontrun {__version__}")
     zips = parser.add_argument_group("limits")
@@ -75,7 +93,28 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def explain(argv: list[str]) -> int:
+    if not argv:
+        width = max(len(r) for r in RULES)
+        for rule in RULES.values():
+            print(f"{rule.id:<{width}}  {rule.title}")
+        return 0
+    rule = RULES.get(argv[0])
+    if rule is None:
+        print(
+            f"dontrun: no rule named {safe(argv[0])!r}; run 'dontrun explain' for the list",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+    print(rule_text(rule))
+    return 0
+
+
 def run(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    # `explain` is a word, not a flag, so a folder named "explain" needs ./explain.
+    if argv[:1] == ["explain"]:
+        return explain(argv[1:])
     args = _build_parser().parse_args(argv)
     limits = Limits(
         max_file_size=args.max_file_size * MIB,
@@ -91,6 +130,13 @@ def run(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     with tree:
         result = scan_all(tree, limits, branches=not args.no_branches)
+    floor = Severity.CRITICAL if args.min_severity == "critical" else Severity.WARNING
+    patterns: list[str] = args.exclude
+    result.findings = [
+        f
+        for f in result.findings
+        if f.severity >= floor and not any(fnmatch.fnmatchcase(f.path, p) for p in patterns)
+    ]
 
     if args.json:
         print(to_json(str(target), result.findings, result.refs_scanned))

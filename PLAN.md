@@ -129,6 +129,15 @@ empty `Assessment.md` on `main` and the brief on an `assessment` branch.
    - `--min-severity critical`, to hide warnings.
    - A `schema_version` field in the JSON output, and a JSON Schema for it
      in `docs/`.
+   - `--exclude GLOB`, to drop findings by path.
+
+   A download piped into a shell is critical only for a risky URL (plain
+   HTTP, raw public IP, indicator, staging path or paste service), because
+   install commands in real projects pipe HTTPS downloads into a shell.
+   Minified and built files and source maps get only the indicator check,
+   and cache folders such as `.next` and `.venv` are skipped. A content
+   finding is dropped when a specific check already reported that file. A
+   blob shared by many branches is scanned once.
 5. Release:
    - A README that opens with what dontrun is, a links line and a short
      recording of a scan. Then the Upwork story, a quickstart, what it checks,
@@ -191,7 +200,7 @@ Python 3.12+, uv, pytest, ruff, and pyright in strict mode.
 ## Licensing and credit
 
 Apache 2.0. A `NOTICE` file credits aldian/contagious-interview-shield (for
-`ioc_db.py`) and DataDog/guarddog (for rules). Borrowed files keep their
+`ioc_db.py`) and DataDog/guarddog (for the shady link list and rule shapes). Borrowed files keep their
 original headers.
 
 ## Repo

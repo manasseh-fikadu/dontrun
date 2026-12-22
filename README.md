@@ -13,10 +13,19 @@ Status: early development, not released yet. See [PLAN.md](PLAN.md).
 uv run dontrun path/to/assessment.zip
 uv run dontrun path/to/folder --json
 uv run dontrun path/to/folder --no-branches   # skip branches and tags
+uv run dontrun path/to/folder --min-severity critical
+uv run dontrun path/to/folder --exclude 'docs/*'
+uv run dontrun explain                        # list every rule
+uv run dontrun explain content-remote-eval    # what a rule means and how to fix it
 ```
 
 Exit codes: 0 means nothing was found, 1 means warnings, 2 means at least one
-critical finding, and 3 means dontrun couldn't scan the target.
+critical finding, and 3 means dontrun couldn't scan the target. The exit
+code counts only the findings left after `--min-severity` and `--exclude`.
+
+`--json` output carries a `schema_version`, and
+[docs/schema.json](docs/schema.json) describes it. Every rule is listed in
+[docs/rules.md](docs/rules.md).
 
 ## What it checks so far
 
@@ -45,8 +54,25 @@ normal action, such as an install, or that dontrun couldn't look.
   `.git` folder, read from the object store without checking anything out.
   A finding that's only on a branch names it, since checking that branch out
   brings the file in. Commits that hold `.git` or `..` paths are critical.
+- File contents: downloads piped into a shell, `eval` of a network
+  response, decoded strings that get executed, base64 that decodes to code,
+  obfuscator output, code pushed off-screen with whitespace, bidirectional
+  control characters, PowerShell download cradles, reverse shells, payloads
+  fetched from blockchain APIs, webhook and paste services, and URLs to raw
+  IP addresses. A download piped into a shell is critical only when the URL
+  is plain HTTP, a raw public IP, a known bad server or a paste service.
+  Minified and built files get only the indicator check.
+- Indicators: domains, addresses, strings, file hashes and staging URL paths
+  from known fake job interview campaigns.
+- Fake file types: fonts, images and other binary formats whose bytes don't
+  match their extension, such as a `.woff2` that holds JavaScript.
 - Zips: `..` or absolute paths, symlinks that point outside the project,
   password-protected entries, and zip bombs.
+
+## Credit
+
+The indicator list comes from contagious-interview-shield, and the shady
+link list from GuardDog. See [NOTICE](NOTICE).
 
 ## Development
 

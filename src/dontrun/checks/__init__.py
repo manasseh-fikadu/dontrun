@@ -2,8 +2,17 @@
 
 from collections.abc import Callable, Iterable
 
-from dontrun.checks import ai_agents, editors, git_config, git_files, git_hooks, javascript, python
-from dontrun.checks._common import is_vendored
+from dontrun.checks import (
+    ai_agents,
+    content,
+    editors,
+    git_config,
+    git_files,
+    git_hooks,
+    javascript,
+    python,
+)
+from dontrun.checks._common import CACHE_DIRS, is_vendored
 from dontrun.finding import Finding
 from dontrun.tree import FileTree
 
@@ -17,6 +26,7 @@ CHECKS: tuple[Check, ...] = (
     ai_agents.check,
     javascript.check,
     python.check,
+    content.check,
 )
 
 
@@ -25,18 +35,19 @@ def scan(tree: FileTree) -> list[Finding]:
     findings: list[Finding] = []
     for check in CHECKS:
         findings.extend(check(tree))
+    # A file a specific check already reported doesn't also get the generic
+    # content findings, which would repeat the same line. Indicators and
+    # fake file types still show, since they add something new.
+    specific = {f.path for f in findings if not f.rule_id.startswith("content-")}
+    findings = [
+        f for f in findings if not (f.rule_id.startswith("content-") and f.path in specific)
+    ]
     findings.extend(i for i in tree.issues if not _is_noise(i))
     return sorted(set(findings), key=Finding.sort_key)
-
-
-# Build output and caches: big files here are expected and never config.
-_CACHE_DIRS = frozenset(
-    {".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".parcel-cache", "target", ".venv"}
-)
 
 
 def _is_noise(issue: Finding) -> bool:
     if issue.rule_id != "file-too-large":
         return False
     parts = issue.path.split("/")[:-1]
-    return is_vendored(issue.path) or any(p in _CACHE_DIRS for p in parts)
+    return is_vendored(issue.path) or any(p in CACHE_DIRS for p in parts)

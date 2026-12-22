@@ -1,0 +1,21 @@
+dontrun
+Copyright 2026 the dontrun authors
+
+This product includes software developed by other projects:
+
+contagious-interview-shield
+https://github.com/aldian/contagious-interview-shield
+Copyright 2026 Aldian Fazrihady
+Licensed under the Apache License, Version 2.0.
+src/dontrun/indicators.py is adapted from its ioc_db.py. dontrun keeps only
+the technical indicators (domains, addresses, strings and file hashes) and
+stores them defanged.
+
+GuardDog
+https://github.com/DataDog/guarddog
+Copyright 2022-Present Datadog, Inc.
+This product includes software developed at Datadog (https://www.datadoghq.com/).
+Licensed under the Apache License, Version 2.0.
+The list of link and webhook services in src/dontrun/checks/content.py
+comes from its shady-links rule, and several content patterns follow the
+shape of its source code rules.
