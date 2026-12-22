@@ -1,0 +1,27 @@
+name: Missed detection
+description: A project ran code on its own and dontrun didn't flag it
+labels: [missed detection]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Don't attach live malware or paste working payloads. Describe the trick,
+        or defang it: replace URLs with `example.com` or `203.0.113.1`.
+  - type: textarea
+    id: trick
+    attributes:
+      label: How the code runs
+      description: Which file, and which action triggers it (open, install, test, commit, checkout).
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Defanged sample
+      description: The smallest file or snippet that shows it.
+      render: text
+  - type: input
+    id: source
+    attributes:
+      label: Where you saw it
+      description: A writeup or advisory, if there is one.
