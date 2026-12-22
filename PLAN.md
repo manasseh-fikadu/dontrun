@@ -109,7 +109,13 @@ empty `Assessment.md` on `main` and the brief on an `assessment` branch.
    hook folders (`core.hooksPath`, `.husky`) are reported only when a hook
    looks suspicious, because husky is everywhere. A VS Code setting that
    points at a program is critical only when the project ships that file.
-3. Branch and tag scanning with dulwich.
+3. Branch and tag scanning with dulwich. dulwich parses pack indexes,
+   commits, trees and tags. dontrun inflates objects and applies deltas
+   itself, with size, depth and total limits, because a pack can declare a
+   huge object in a few bytes. It checks every object's SHA-1, so a forged
+   store can't build cycles. Findings already in the working tree aren't
+   repeated per branch, and branch-only findings that differ only in line or
+   snippet are merged.
 4. Content patterns, fake file types, and the borrowed indicator list.
 5. Release: a README telling the Upwork story, `uv tool install` and pipx
    instructions, CI, PyPI (also reserve `dont-run`), and making the GitHub
