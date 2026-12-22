@@ -145,5 +145,5 @@ def write_files(root: Path, files: dict[str, str]) -> Path:
     for rel, content in files.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
+        target.write_text(content, encoding="utf-8")
     return root

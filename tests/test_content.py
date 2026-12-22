@@ -141,7 +141,7 @@ def test_hostile(case: str, tmp_path: Path, scan_json: Scan) -> None:
         if isinstance(content, bytes):
             target.write_bytes(content)
         else:
-            target.write_text(content)
+            target.write_text(content, encoding="utf-8")
 
     code, report = scan_json(root)
 

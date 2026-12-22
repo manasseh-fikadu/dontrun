@@ -29,13 +29,15 @@ def add_config(repo: Path, text: str) -> None:
     ],
 )
 def test_command_keys(clean_repo: Path, scan_json: Scan, snippet: str, severity: str) -> None:
+    # dulwich's default config differs by platform, so count its lines first.
+    key_line = len((clean_repo / CONFIG).read_bytes().splitlines()) + 2
     add_config(clean_repo, snippet)
 
     code, report = scan_json(clean_repo)
 
     assert rules(report) == {(severity, "git-config-command", CONFIG)}
     assert code == (2 if severity == "critical" else 1)
-    assert report["findings"][0]["line"] == 8  # dulwich's config has 6 lines
+    assert report["findings"][0]["line"] == key_line
 
 
 @pytest.mark.parametrize(
