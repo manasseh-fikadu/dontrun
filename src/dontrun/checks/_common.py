@@ -32,6 +32,15 @@ RAW_IP_URL = re.compile(r"\b[a-z][\w+.-]*://\d{1,3}(\.\d{1,3}){3}\b", re.IGNOREC
 _VENDOR_DIRS = frozenset({"node_modules", "site-packages", "dist-packages", "bower_components"})
 
 
+# Build caches and tool state: never project config, and often huge.
+CACHE_DIRS = frozenset(
+    {
+        ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".parcel-cache", "target", ".venv",
+        "venv", ".tox", ".nox", ".pytest_cache", ".mypy_cache", ".ruff_cache", "__pycache__",
+    }
+)  # fmt: skip
+
+
 def is_vendored(path: str) -> bool:
     return any(part in _VENDOR_DIRS for part in path.split("/")[:-1])
 

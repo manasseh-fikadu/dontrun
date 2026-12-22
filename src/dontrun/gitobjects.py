@@ -12,6 +12,7 @@ import io
 import posixpath
 import zlib
 from dataclasses import dataclass
+from typing import Any
 
 from dulwich.object_format import SHA1
 from dulwich.objects import Commit, ObjectID, ShaFile, Tag, Tree
@@ -28,6 +29,10 @@ MAX_TAG_DEPTH = 10
 
 class GitReadError(Exception):
     """An object is missing, corrupt, or over a size limit."""
+
+
+class BudgetExceeded(GitReadError):
+    """Unpacking reached the total size limit; later reads will fail too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +68,8 @@ class ObjectReader:
         self._budget = max_total
         self._packs: list[_Pack] | None = None
         self._cache: dict[tuple[int, int], tuple[int, bytes]] = {}
+        # Content-check results by blob id, shared by every ref of this repo.
+        self.content_memo: dict[str, list[Any]] = {}
 
     # ---- public
 
@@ -214,7 +221,7 @@ class ObjectReader:
     def _spend(self, size: int) -> None:
         self._budget -= size
         if self._budget < 0:
-            raise GitReadError("git objects unpack past the total size limit")
+            raise BudgetExceeded("git objects unpack past the total size limit")
 
 
 def apply_delta(base: bytes, delta: bytes, limit: int) -> bytes:

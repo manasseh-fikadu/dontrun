@@ -5,7 +5,14 @@ from dataclasses import dataclass, field, replace
 from dontrun.checks import scan
 from dontrun.checks._git import git_dirs, work_tree
 from dontrun.finding import Finding, Severity
-from dontrun.gitobjects import GitReadError, ObjectReader, Ref, peel_to_commit, read_refs
+from dontrun.gitobjects import (
+    BudgetExceeded,
+    GitReadError,
+    ObjectReader,
+    Ref,
+    peel_to_commit,
+    read_refs,
+)
 from dontrun.reftree import RefTree
 from dontrun.tree import FileTree, Limits
 
@@ -66,6 +73,9 @@ def scan_all(tree: FileTree, limits: Limits, branches: bool = True) -> ScanResul
                 if commit is None:
                     continue
                 ref_tree = RefTree(reader, commit, nested, label, limits)
+            except BudgetExceeded:
+                findings.append(_budget_finding(git_dir, label))
+                break
             except GitReadError as err:
                 findings.append(
                     Finding(
@@ -79,12 +89,26 @@ def scan_all(tree: FileTree, limits: Limits, branches: bool = True) -> ScanResul
             scanned.append(label)
             if ref_tree.tree_id not in by_tree:
                 by_tree[ref_tree.tree_id] = scan(ref_tree)
+            if ref_tree.truncated:
+                findings.append(_budget_finding(git_dir, label))
             for f in by_tree[ref_tree.tree_id]:
                 if _key(f) in seen:
                     continue
                 labels = on_refs.setdefault((f.severity, f.rule_id, f.path, f.message), (f, []))[1]
                 if label not in labels:
                     labels.append(label)
+            if ref_tree.truncated:
+                break
 
     findings += [replace(f, refs=tuple(labels)) for f, labels in on_refs.values()]
     return ScanResult(sorted(findings, key=Finding.sort_key), scanned)
+
+
+def _budget_finding(git_dir: str, label: str) -> Finding:
+    return Finding(
+        Severity.WARNING,
+        "git-budget-exhausted",
+        git_dir,
+        f"stopped at {label}: unpacking git objects reached the total size limit, so it and "
+        "the branches after it were scanned in part or not at all",
+    )
