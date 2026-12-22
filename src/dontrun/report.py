@@ -21,13 +21,14 @@ def exit_code(findings: list[Finding]) -> int:
     return max((int(f.severity) for f in findings), default=0)
 
 
-def to_json(target: str, findings: list[Finding]) -> str:
+def to_json(target: str, findings: list[Finding], refs_scanned: list[str] | None = None) -> str:
     counts = Counter(f.severity.label for f in findings)
     doc = {
         "tool": "dontrun",
         "version": __version__,
         "target": target,
         "summary": {s.label: counts.get(s.label, 0) for s in Severity},
+        "refs_scanned": refs_scanned or [],
         "findings": [
             {
                 "severity": f.severity.label,
@@ -36,6 +37,7 @@ def to_json(target: str, findings: list[Finding]) -> str:
                 "line": f.line,
                 "message": f.message,
                 "snippet": f.snippet,
+                "refs": list(f.refs),
             }
             for f in findings
         ],
@@ -45,10 +47,16 @@ def to_json(target: str, findings: list[Finding]) -> str:
 
 _COLORS = {Severity.CRITICAL: "\033[1;31m", Severity.WARNING: "\033[33m"}
 _RESET = "\033[0m"
+_MAX_REFS_SHOWN = 5
 _DIM = "\033[2m"
 
 
-def to_text(target: str, findings: list[Finding], color: bool = False) -> str:
+def to_text(
+    target: str,
+    findings: list[Finding],
+    color: bool = False,
+    refs_scanned: list[str] | None = None,
+) -> str:
     def paint(code: str, text: str) -> str:
         return f"{code}{text}{_RESET}" if color else text
 
@@ -60,9 +68,16 @@ def to_text(target: str, findings: list[Finding], color: bool = False) -> str:
         out.append(f"          {safe(f.message)}")
         if f.snippet:
             out.append(paint(_DIM, f"          > {safe(f.snippet)}"))
+        if f.refs:
+            shown = ", ".join(f.refs[:_MAX_REFS_SHOWN])
+            if len(f.refs) > _MAX_REFS_SHOWN:
+                shown += f" and {len(f.refs) - _MAX_REFS_SHOWN} more"
+            out.append(f"          only on {safe(shown)}; checking it out brings this in")
         out.append("")
 
     counts = Counter(f.severity for f in findings)
+    if refs_scanned:
+        out.append(f"Also scanned {len(refs_scanned)} branches and tags without checking them out.")
     if not findings:
         out.append(f"{safe(target)}: nothing found that runs on its own.")
     else:

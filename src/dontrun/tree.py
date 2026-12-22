@@ -35,7 +35,7 @@ class Entry:
 
     path: str
     kind: EntryKind
-    size: int
+    size: int | None  # None when the size is unknown until read (git trees)
     mode: int = 0
     link_target: str | None = None
 
@@ -98,7 +98,7 @@ def _has_drive(path: str) -> bool:
     return len(path) >= 2 and path[1] == ":" and path[0].isalpha()
 
 
-class _TreeBase:
+class BaseTree:
     def __init__(self, label: str, limits: Limits) -> None:
         self._label = label
         self._limits = limits
@@ -138,7 +138,7 @@ class _TreeBase:
         self.close()
 
 
-class DirTree(_TreeBase):
+class DirTree(BaseTree):
     """A folder on disk. Symlinks are listed, never followed."""
 
     def __init__(self, root: Path, limits: Limits = Limits()) -> None:
@@ -197,7 +197,7 @@ class DirTree(_TreeBase):
         return data
 
 
-class ZipTree(_TreeBase):
+class ZipTree(BaseTree):
     """A zip file, read in place without extracting anything."""
 
     def __init__(self, path: Path, limits: Limits = Limits()) -> None:

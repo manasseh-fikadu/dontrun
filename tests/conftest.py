@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from dulwich.index import commit_tree
+from dulwich.objects import Blob, Commit, ObjectID
+from dulwich.refs import Ref
 from dulwich.repo import Repo
 
 from dontrun.cli import run
@@ -14,10 +17,64 @@ from dontrun.cli import run
 FIXTURE = Path(__file__).parent / "fixtures" / "upwork_defanged"
 
 
+def files_under(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def commit_files(
+    repo_path: Path,
+    files: dict[str, bytes],
+    *,
+    branch: str,
+    parents: list[ObjectID] | None = None,
+    symlinks: dict[str, str] | None = None,
+) -> ObjectID:
+    """Write a commit straight into the object store and point `branch` at it.
+
+    This builds blob, tree and commit objects by hand. It never calls
+    dulwich's commit functions, which would run the repo's hooks.
+    """
+    repo = Repo(str(repo_path))
+    entries: list[tuple[bytes, ObjectID, int]] = []
+    for path, data in files.items():
+        blob = Blob.from_string(data)
+        repo.object_store.add_object(blob)
+        entries.append((path.encode(), blob.id, 0o100644))
+    for path, target in (symlinks or {}).items():
+        blob = Blob.from_string(target.encode())
+        repo.object_store.add_object(blob)
+        entries.append((path.encode(), blob.id, 0o120000))
+    commit = Commit()
+    commit.tree = commit_tree(repo.object_store, entries)
+    commit.parents = parents or []
+    commit.author = commit.committer = b"Fixture <fixture@example.com>"
+    commit.author_time = commit.commit_time = 1766400000
+    commit.author_timezone = commit.commit_timezone = 0
+    commit.message = b"fixture commit\n"
+    repo.object_store.add_object(commit)
+    repo.refs[Ref(f"refs/heads/{branch}".encode())] = commit.id
+    repo.close()
+    return commit.id
+
+
 def build_repo(dest: Path, *, with_hooks: bool) -> Path:
-    """Copy the fixture project to `dest` and give it a real `.git` folder."""
+    """Copy the fixture project to `dest` and give it a real `.git` folder.
+
+    Like the original sample: `main` has an empty Assessment.md, and the
+    brief is only on the `assessment` branch.
+    """
     shutil.copytree(FIXTURE / "project", dest)
     Repo.init(str(dest)).close()
+    main_files = files_under(FIXTURE / "project")
+    main = commit_files(dest, main_files, branch="main")
+    branch_files = main_files | files_under(FIXTURE / "branches" / "assessment")
+    commit_files(dest, branch_files, branch="assessment", parents=[main])
+    (dest / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    # Hooks go in last, after every commit is written.
     hooks = dest / ".git" / "hooks"
     hooks.mkdir(exist_ok=True)
     for hook in sorted((FIXTURE / "hooks").iterdir()):

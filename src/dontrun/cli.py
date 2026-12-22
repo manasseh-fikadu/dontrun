@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import NoReturn
 
 from dontrun import __version__
-from dontrun.checks import scan
 from dontrun.report import exit_code, safe, to_json, to_text
+from dontrun.scanner import scan_all
 from dontrun.tree import MIB, Limits, NotScannable, open_tree
 
 EXIT_ERROR = 3
@@ -37,6 +37,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("target", type=Path, help="folder or .zip to scan")
     parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--no-branches",
+        action="store_true",
+        help="scan only the files as given, not every branch and tag in .git",
+    )
     parser.add_argument("--version", action="version", version=f"dontrun {__version__}")
     zips = parser.add_argument_group("limits")
     zips.add_argument(
@@ -85,14 +90,14 @@ def run(argv: list[str] | None = None) -> int:
         print(f"dontrun: {safe(str(err))}", file=sys.stderr)
         return EXIT_ERROR
     with tree:
-        findings = scan(tree)
+        result = scan_all(tree, limits, branches=not args.no_branches)
 
     if args.json:
-        print(to_json(str(target), findings))
+        print(to_json(str(target), result.findings, result.refs_scanned))
     else:
         color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
-        print(to_text(str(target), findings, color=color))
-    return exit_code(findings)
+        print(to_text(str(target), result.findings, color=color, refs_scanned=result.refs_scanned))
+    return exit_code(result.findings)
 
 
 def main() -> NoReturn:

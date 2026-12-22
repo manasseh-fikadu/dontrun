@@ -12,6 +12,7 @@ Status: early development, not released yet. See [PLAN.md](PLAN.md).
 ```sh
 uv run dontrun path/to/assessment.zip
 uv run dontrun path/to/folder --json
+uv run dontrun path/to/folder --no-branches   # skip branches and tags
 ```
 
 Exit codes: 0 means nothing was found, 1 means warnings, 2 means at least one
@@ -40,6 +41,10 @@ normal action, such as an install, or that dontrun couldn't look.
 - Python: `setup.py`, suspicious `conftest.py`, `.pth` import lines,
   `sitecustomize.py`, in-tree build backends, hatch, poetry and pdm build
   hooks, and package indexes other than PyPI.
+- Branches and tags: every check also runs on every branch and tag in each
+  `.git` folder, read from the object store without checking anything out.
+  A finding that's only on a branch names it, since checking that branch out
+  brings the file in. Commits that hold `.git` or `..` paths are critical.
 - Zips: `..` or absolute paths, symlinks that point outside the project,
   password-protected entries, and zip bombs.
 

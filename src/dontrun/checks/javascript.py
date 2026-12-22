@@ -118,7 +118,11 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
             path,
             f"npm runs the {name!r} script on npm install",
             find_line(text, f'"{name}"'),
-            make_snippet(expanded if expanded != script else script),
+            make_snippet(
+                script
+                if expanded == script
+                else f"{script}  [calls: {expanded[len(script) + 3 :]}]"
+            ),
         )
 
     has_gyp = f"{parent(path)}binding.gyp" in tree.entries
