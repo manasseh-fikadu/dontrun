@@ -17,6 +17,10 @@ def safe(text: str) -> str:
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in text)
 
 
+# Bump when a field changes meaning or goes away. docs/schema.json describes it.
+SCHEMA_VERSION = 1
+
+
 def exit_code(findings: list[Finding]) -> int:
     return max((int(f.severity) for f in findings), default=0)
 
@@ -24,6 +28,7 @@ def exit_code(findings: list[Finding]) -> int:
 def to_json(target: str, findings: list[Finding], refs_scanned: list[str] | None = None) -> str:
     counts = Counter(f.severity.label for f in findings)
     doc = {
+        "schema_version": SCHEMA_VERSION,
         "tool": "dontrun",
         "version": __version__,
         "target": target,
