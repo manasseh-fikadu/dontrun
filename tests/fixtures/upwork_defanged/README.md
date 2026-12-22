@@ -1,7 +1,7 @@
 # Defanged Upwork sample
 
 A harmless copy of the shape of the "assessment" repo from the 2026-12-22
-Upwork job post (see PLAN.md). `project/` holds the working tree, `hooks/`
+Upwork job post (see the README). `project/` holds the working tree, `hooks/`
 holds the git hooks, and `branches/assessment/` holds the files that differ on
 the `assessment` branch. The `upwork_repo` fixture in `tests/conftest.py`
 builds a real `.git` folder from them at test time, because git won't commit a

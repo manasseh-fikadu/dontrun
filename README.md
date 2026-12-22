@@ -2,9 +2,9 @@
 
 Check a repo or zip for code that runs on its own before you open, install, test or commit it. dontrun only reads files. It never runs git or anything else from the project, and it reads zips without extracting them.
 
-[Rules](docs/rules.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+[Rules](https://github.com/wubeZ/dontrun/blob/main/docs/rules.md) · [Roadmap](https://github.com/wubeZ/dontrun/blob/main/ROADMAP.md) · [Security policy](https://github.com/wubeZ/dontrun/blob/main/SECURITY.md) · [Changelog](https://github.com/wubeZ/dontrun/blob/main/CHANGELOG.md)
 
-![dontrun demo finds two git hooks that pipe a download into bash](docs/demo.gif)
+![dontrun demo finds two git hooks that pipe a download into bash](https://raw.githubusercontent.com/wubeZ/dontrun/main/docs/demo.gif)
 
 ## Why
 
@@ -36,13 +36,13 @@ dontrun explain content-remote-eval             # what a rule means and how to f
 
 Exit codes are 0 for nothing found, 1 for warnings, 2 for at least one critical finding, and 3 when dontrun couldn't scan the target. The exit code counts only the findings left after `--min-severity` and `--exclude`.
 
-`--json` output has a `schema_version`, and [docs/schema.json](docs/schema.json) describes it.
+`--json` output has a `schema_version`, and [docs/schema.json](https://github.com/wubeZ/dontrun/blob/main/docs/schema.json) describes it.
 
 Critical means code runs without you choosing to run it, or a file has no honest reason to look the way it does. Warning means code runs on a normal action, such as `npm install`, or that dontrun couldn't look.
 
 ## What it checks
 
-Every rule, with why it matters and how to fix it, is in [docs/rules.md](docs/rules.md).
+Every rule, with why it matters and how to fix it, is in [docs/rules.md](https://github.com/wubeZ/dontrun/blob/main/docs/rules.md).
 
 - Git: hooks shipped in any `.git/hooks` folder (always critical, since a clone never brings them), suspicious hooks in committed hook folders such as `.husky`, `.git/config` keys that git runs as commands, custom `.gitattributes` drivers, and hostile `.gitmodules` paths and URLs.
 - Branches and tags: every check also runs on every branch and tag, read from the object store without checking anything out. A finding that's only on a branch names it, since checking that branch out brings the file in.
@@ -57,7 +57,7 @@ Every rule, with why it matters and how to fix it, is in [docs/rules.md](docs/ru
 
 ## What it promises
 
-dontrun never runs, extracts or writes anything from the project. It reads `.git` with its own object reader instead of the `git` binary, stops at size and compression limits, and escapes terminal control codes in its output. [SECURITY.md](SECURITY.md) lists what counts as a security bug.
+dontrun never runs, extracts or writes anything from the project. It reads `.git` with its own object reader instead of the `git` binary, stops at size and compression limits, and escapes terminal control codes in its output. [SECURITY.md](https://github.com/wubeZ/dontrun/blob/main/SECURITY.md) lists what counts as a security bug.
 
 A clean scan means dontrun found nothing it has a rule for. It doesn't catch a backdoor that only runs when you start the app yourself. Open untrusted projects in a throwaway VM or container anyway.
 
@@ -74,8 +74,8 @@ vhs docs/demo.tape                               # retake the recording
 
 ## Credit
 
-The indicator list comes from [contagious-interview-shield](https://github.com/aldian/contagious-interview-shield), and the webhook and paste service list from [GuardDog](https://github.com/DataDog/guarddog). See [NOTICE](NOTICE).
+The indicator list comes from [contagious-interview-shield](https://github.com/aldian/contagious-interview-shield), and the webhook and paste service list from [GuardDog](https://github.com/DataDog/guarddog). See [NOTICE](https://github.com/wubeZ/dontrun/blob/main/NOTICE).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/wubeZ/dontrun/blob/main/LICENSE)
