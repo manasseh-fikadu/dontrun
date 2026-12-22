@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
-from typing import Protocol, Self
+from typing import IO, Protocol, Self
 
 from dontrun.finding import Finding, Severity
 
@@ -200,8 +200,10 @@ class DirTree(BaseTree):
 class ZipTree(BaseTree):
     """A zip file, read in place without extracting anything."""
 
-    def __init__(self, path: Path, limits: Limits = Limits()) -> None:
-        super().__init__(str(path), limits)
+    def __init__(
+        self, path: Path | IO[bytes], limits: Limits = Limits(), label: str | None = None
+    ) -> None:
+        super().__init__(label or str(path), limits)
         self._zip = zipfile.ZipFile(path)
         self._infos: dict[str, zipfile.ZipInfo] = {}
         try:

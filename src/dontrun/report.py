@@ -88,9 +88,13 @@ def to_text(
     else:
         out.append(
             f"{safe(target)}: {counts[Severity.CRITICAL]} critical, "
-            f"{counts[Severity.WARNING]} warning. Don't open, install, test or "
+            f"{_warnings(counts[Severity.WARNING])}. Don't open, install, test or "
             "commit in this project until you've read each finding."
             if counts[Severity.CRITICAL]
-            else f"{safe(target)}: {counts[Severity.WARNING]} warning, no critical findings."
+            else f"{safe(target)}: {_warnings(counts[Severity.WARNING])}, no critical findings."
         )
     return "\n".join(out)
+
+
+def _warnings(n: int) -> str:
+    return f"{n} warning" if n == 1 else f"{n} warnings"

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -36,3 +37,20 @@ def test_text_output_escapes_terminal_codes(
     assert "\x1b" not in out
     assert "‮" not in out
     assert "\\u001b[2K" in out
+
+
+def test_demo_finds_the_hooks(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["demo", "--json"]) == 2
+
+    report = json.loads(capsys.readouterr().out)
+    found = {(f["severity"], f["rule_id"], f["path"]) for f in report["findings"]}
+    assert found == {
+        ("critical", "git-hook", "Python/.git/hooks/post-checkout"),
+        ("critical", "git-hook", "Python/.git/hooks/pre-commit"),
+    }
+    assert report["refs_scanned"] == ["assessment", "main"]
+
+
+def test_demo_text(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["demo"]) == 2
+    assert "2 critical, 0 warnings" in capsys.readouterr().out
