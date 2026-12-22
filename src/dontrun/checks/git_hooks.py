@@ -1,10 +1,16 @@
 """Hooks in `.git/hooks`: scripts git runs on its own during normal commands."""
 
-import re
 from collections.abc import Iterator
 
-from dontrun.checks._git import children, git_dirs
-from dontrun.finding import Finding, Severity, make_snippet
+from dontrun.checks._common import (
+    SUSPICIOUS,
+    basename,
+    first_suspicious_line,
+    is_vendored,
+    pick_line,
+)
+from dontrun.checks._git import children, git_dirs, hooks_path
+from dontrun.finding import Finding, Severity
 from dontrun.tree import EntryKind, FileTree, read_text
 
 _COMMIT = "on git commit"
@@ -42,21 +48,43 @@ HOOK_TRIGGERS: dict[str, str] = {
     "p4-pre-submit": "on git p4 submit",
 }
 
-# Lines that fetch or decode something are more telling than the shebang.
-_SUSPICIOUS_LINE = re.compile(
-    r"curl|wget|Invoke-WebRequest|\biwr\b|Invoke-Expression|\biex\b|https?://|base64|\beval\b|"
-    r"\|\s*(ba|z|da)?sh\b|cmd(\.exe)?\b|powershell|python[0-9.]*\s+-c|\bnode\s+-e",
-    re.IGNORECASE,
-)
-
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    # A normal clone never brings .git/hooks along, so any hook shipped there
+    # was put there on purpose: always critical.
+    committed: set[str] = set()
     for git_dir in git_dirs(tree):
         for path in children(tree, f"{git_dir}/hooks"):
-            name = path.rsplit("/", 1)[1]
+            name = basename(path)
             if name.endswith(".sample"):
                 continue  # git never runs *.sample files
             yield _hook_finding(tree, path, name)
+        configured = hooks_path(tree, git_dir)
+        if configured is not None:
+            committed.add(configured)
+
+    # Hook folders committed to the project (core.hooksPath targets, husky) are
+    # normal; report only hooks in them that look like they fetch or decode.
+    for path in tree.entries:
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+        is_husky = basename(folder) == ".husky" or folder.endswith(".husky/_")
+        if is_husky and not is_vendored(path):
+            committed.add(folder)
+    for folder in sorted(committed):
+        for path in children(tree, folder):
+            name = basename(path)
+            text = read_text(tree, path) if name in HOOK_TRIGGERS else None
+            if text is None or not SUSPICIOUS.search(text):
+                continue
+            hit = first_suspicious_line(text)
+            yield Finding(
+                Severity.CRITICAL,
+                "git-hook-committed",
+                path,
+                f"this project installs it as a git hook, which runs {HOOK_TRIGGERS[name]}",
+                hit[0] if hit else None,
+                hit[1] if hit else None,
+            )
 
 
 def _hook_finding(tree: FileTree, path: str, name: str) -> Finding:
@@ -66,7 +94,7 @@ def _hook_finding(tree: FileTree, path: str, name: str) -> Finding:
     if entry.kind is EntryKind.SYMLINK:
         line, snippet = None, f"symlink to {entry.link_target}"
     else:
-        line, snippet = _pick_line(read_text(tree, path))
+        line, snippet = pick_line(read_text(tree, path))
 
     if trigger is None:
         return Finding(
@@ -86,21 +114,3 @@ def _hook_finding(tree: FileTree, path: str, name: str) -> Finding:
         line,
         snippet,
     )
-
-
-def _pick_line(text: str | None) -> tuple[int | None, str | None]:
-    """Choose the line to show: the first suspicious one, else the first command."""
-    if not text:
-        return None, None
-    first_command: tuple[int, str] | None = None
-    for number, line in enumerate(text.splitlines(), start=1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if _SUSPICIOUS_LINE.search(stripped):
-            return number, make_snippet(stripped)
-        if first_command is None:
-            first_command = (number, make_snippet(stripped))
-    if first_command is None:
-        return None, None
-    return first_command

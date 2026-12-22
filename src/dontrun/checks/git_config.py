@@ -166,6 +166,14 @@ def _judge(name: str, value: str) -> tuple[Severity, str, str] | None:
             value.strip()
         ):
             severity = Severity.WARNING
+        if name == "core.hookspath":
+            if value.strip().rstrip("/") in (".husky", ".husky/_"):
+                severity = Severity.WARNING
+            return (
+                severity,
+                "git-config-command",
+                "git runs hooks from the folder this names instead of .git/hooks",
+            )
         return severity, "git-config-command", f"git runs this value as a command {rule.when}"
     return None
 
