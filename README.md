@@ -2,7 +2,7 @@
 
 Check a repo or zip for code that runs on its own before you open, install, test or commit it. dontrun only reads files. It never runs git or anything else from the project, and it reads zips without extracting them.
 
-[Rules](docs/rules.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+[Rules](docs/rules.md) · [Roadmap](ROADMAP.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ![dontrun demo finds two git hooks that pipe a download into bash](docs/demo.gif)
 
