@@ -20,10 +20,13 @@ These hold for every change. Breaking one is a security bug (see [SECURITY.md](S
 - Content patterns, indicators from known fake job interview campaigns, and fake file types.
 - `dontrun explain`, `dontrun demo`, JSON output with a schema, and filters.
 
-## Next
+## Unreleased
 
 - `.envrc` files, which direnv runs when you `cd` into the folder.
-- docker-compose files that mount the home folder or the Docker socket.
+- docker compose files that mount the home folder, credentials, the host's root or the Docker socket.
+
+## Next
+
 - SARIF output for GitHub code scanning.
 - A GitHub Action that scans pull requests for newly added files that run on their own, such as a `postinstall` script, a folder-open task or an agent hook.
 

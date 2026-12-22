@@ -50,6 +50,7 @@ Every rule, with why it matters and how to fix it, is in [docs/rules.md](https:/
 - AI agents: Claude Code hooks and command settings, `enableAllProjectMcpServers`, MCP servers for Claude Code, Cursor, VS Code, Gemini CLI, Roo and Kiro, and Cursor and Gemini hooks.
 - JavaScript: install scripts (following `npm run` chains), git and URL dependencies, `.npmrc` program settings and registries, `yarnPath`, `.pnpmfile.cjs`, and shipped `node_modules`.
 - Python: `setup.py`, suspicious `conftest.py`, `.pth` import lines, `sitecustomize.py`, in-tree build backends, hatch, poetry and pdm build hooks, and package indexes other than PyPI.
+- Shell and containers: `.envrc` files that run more than direnv's own setup commands, and docker compose files that mount your home folder, credentials, the host's root or the Docker socket, or that use `privileged: true` or `pid: host`.
 - File contents: downloads piped into a shell, `eval` of a network response, decoded strings that get executed, base64 that decodes to code, obfuscator output, code pushed off-screen with whitespace, bidirectional control characters, PowerShell download cradles, reverse shells, payloads fetched from blockchain APIs, webhook and paste services, and URLs to raw IP addresses.
 - Indicators: domains, addresses, strings, file hashes and staging URL paths from known fake job interview campaigns.
 - Fake file types: fonts, images and other binary formats whose bytes don't match their extension, such as a `.woff2` that holds JavaScript.
