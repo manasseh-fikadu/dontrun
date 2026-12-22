@@ -28,7 +28,8 @@ and reason.
 
 Exit codes: 0 means clean, 1 means warnings, 2 means at least one critical
 finding, 3 means dontrun couldn't scan the target. Usage errors also exit 3,
-not argparse's usual 2, so they never look like a critical finding. Output is text by default, or JSON with `--json`.
+not argparse's usual 2, so they never look like a critical finding. Output is
+text by default, or JSON with `--json`.
 
 dontrun does not run samples. For that, use ANY.RUN, Hybrid Analysis or
 VirusTotal.
@@ -42,8 +43,10 @@ VirusTotal.
    and commit-msg hooks too.
 2. Read zips in place without extracting them. Defaults: 50 MB per file,
    500 MB total, 100,000 entries, and a maximum compression ratio of 100:1.
-   Flags can raise each limit. Skip entries with `../` paths, absolute paths
-   or symlinks, and report them as findings.
+   Flags can raise each limit. Skip entries with `../` or absolute paths and
+   report them as critical. Symlinks are listed, never followed. In a zip, a
+   symlink that points outside the project is critical, because some unzip
+   tools write later entries through it.
 3. Dependencies are the stdlib plus dulwich.
 4. Every check reads through one read-only `FileTree` interface, so a folder,
    a zip and a git ref look the same to it.
@@ -75,13 +78,13 @@ VirusTotal.
 ```
 src/dontrun/
   cli.py          # argparse, exit codes
+  scanner.py      # the files as given, then every branch and tag
   tree.py         # FileTree protocol, DirTree, ZipTree
-  finding.py      # Finding(severity, path, line, rule_id, reason)
+  reftree.py      # FileTree for one git commit
+  gitobjects.py   # refs, loose objects and packs, with size limits
+  finding.py      # Finding(severity, rule_id, path, message, line, snippet, refs)
   report.py       # text and JSON output
-  checks/
-    __init__.py   # check registry
-    git_hooks.py
-    git_config.py
+  checks/         # one module per area, and the registry in __init__.py
 tests/
   fixtures/upwork_defanged/
 ```
@@ -116,10 +119,70 @@ empty `Assessment.md` on `main` and the brief on an `assessment` branch.
    store can't build cycles. Findings already in the working tree aren't
    repeated per branch, and branch-only findings that differ only in line or
    snippet are merged.
-4. Content patterns, fake file types, and the borrowed indicator list.
-5. Release: a README telling the Upwork story, `uv tool install` and pipx
-   instructions, CI, PyPI (also reserve `dont-run`), and making the GitHub
-   repo public.
+4. Content patterns, fake file types, and the borrowed indicator list. Also:
+   - A rule registry. Each rule has an id, severity, what it catches, why it
+     matters and how to fix it. Every check emits only registered ids, and a
+     test fails on an unregistered one.
+   - `docs/rules.md`, generated from the registry, with a test that fails
+     when it's out of date.
+   - `dontrun explain <rule-id>`, which prints a rule's entry.
+   - `--min-severity critical`, to hide warnings.
+   - A `schema_version` field in the JSON output, and a JSON Schema for it
+     in `docs/`.
+5. Release:
+   - A README that opens with what dontrun is, a links line and a short
+     recording of a scan. Then the Upwork story, a quickstart, what it checks,
+     and what it promises: it reads files, never runs or extracts anything.
+   - `dontrun demo`, which builds the defanged sample in memory and scans it,
+     so people can see real output without a suspicious file. The README
+     recording comes from it and can be retaken with one command.
+   - `SECURITY.md`, with GitHub private vulnerability reporting and a threat
+     model in plain words: what dontrun promises, what it doesn't catch, and
+     which bugs count as security bugs (anything that makes it run, extract
+     or write).
+   - `CHANGELOG.md` with an Unreleased section. Release notes say what was
+     tested and what wasn't, so they never overclaim detection.
+   - Issue forms for bugs, false positives and missed detections, and a PR
+     template.
+   - CI: tests on Linux, macOS and Windows; ruff, pyright and zizmor (on our
+     own workflows); dontrun scanning its own repo and exiting 0; a weekly
+     scheduled run. Actions pinned to commit SHAs with a version comment,
+     `permissions: contents: read` by default, `persist-credentials: false`,
+     and one "CI passed" job as the only required check.
+   - Dependabot for uv and GitHub Actions, with a 7-day cooldown before
+     proposing a new release.
+   - Release on a version tag: build with uv, publish to PyPI with Trusted
+     Publishing and attestations, and attach the files to a GitHub release.
+     Reserve `dont-run` on PyPI too.
+   - `uv tool install dontrun` and pipx instructions.
+   - Before making the repo public: move this plan to a public roadmap
+     without local details, switch the author email in `pyproject.toml` and
+     the commit history to a GitHub noreply address if wanted (history is
+     easier to rewrite while private), and check the account's public event
+     feed for AgentScan patterns.
+
+After v1:
+
+- SARIF output for GitHub code scanning.
+- A GitHub Action that scans pull requests for newly added files that run
+  on their own, such as a `postinstall` script, a folder-open task or an
+  agent hook.
+
+## Standards
+
+- Commits follow Conventional Commits 1.0.0, versions follow SemVer 2.0.0,
+  and the changelog follows Keep a Changelog 1.1.0.
+- Package metadata follows PEP 621, with an SPDX license expression (PEP
+  639). The package ships `py.typed` (PEP 561).
+- Releases use PyPI Trusted Publishing and PEP 740 attestations, plus GitHub
+  artifact attestations for the files on the GitHub release.
+- The repo aims for a high OpenSSF Scorecard score and the OpenSSF Best
+  Practices "passing" badge.
+- SARIF output follows SARIF 2.1.0. JSON output has a JSON Schema
+  (draft 2020-12).
+- Color output honors `NO_COLOR`.
+- Docs follow the Diátaxis split: a quickstart, how-to pages, the rules
+  reference, and an explanation of the threat model.
 
 ## Tooling
 
@@ -133,5 +196,4 @@ original headers.
 
 ## Repo
 
-Local: `~/Documents/OpenSource/dontrun`. GitHub: `wubeZ/dontrun`, private
-until the release milestone.
+`wubeZ/dontrun` on GitHub, private until the release milestone.
