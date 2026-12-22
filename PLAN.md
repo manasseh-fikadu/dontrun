@@ -27,7 +27,8 @@ test or commit the project. Each finding has a severity, file, line, rule id
 and reason.
 
 Exit codes: 0 means clean, 1 means warnings, 2 means at least one critical
-finding. Output is text by default, or JSON with `--json`.
+finding, 3 means dontrun couldn't scan the target. Usage errors also exit 3,
+not argparse's usual 2, so they never look like a critical finding. Output is text by default, or JSON with `--json`.
 
 dontrun does not run samples. For that, use ANY.RUN, Hybrid Analysis or
 VirusTotal.
@@ -36,7 +37,9 @@ VirusTotal.
 
 1. Never call the `git` binary on a scanned repo. `.git/config` can set
    `core.fsmonitor`, which runs on `git status`, or `core.pager`, which runs on
-   `git log` and `git show`. dontrun reads `.git` with dulwich.
+   `git log` and `git show`. dontrun reads `.git` with dulwich, and only with
+   its object and config readers. dulwich's commit functions run pre-commit
+   and commit-msg hooks too.
 2. Read zips in place without extracting them. Defaults: 50 MB per file,
    500 MB total, 100,000 entries, and a maximum compression ratio of 100:1.
    Flags can raise each limit. Skip entries with `../` paths, absolute paths
@@ -101,7 +104,8 @@ empty `Assessment.md` on `main` and the brief on an `assessment` branch.
 1. Skeleton: project setup, `FileTree` for folders and zips, the finding
    model, text and JSON output, and the git hook and git config checks. Done
    when dontrun reports the defanged fixture as critical and exits 2.
-2. Editor, AI agent, JavaScript and Python checks.
+2. `.gitattributes` and `.gitmodules`, then editor, AI agent, JavaScript and
+   Python checks.
 3. Branch and tag scanning with dulwich.
 4. Content patterns, fake file types, and the borrowed indicator list.
 5. Release: a README telling the Upwork story, `uv tool install` and pipx

