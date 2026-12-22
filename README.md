@@ -19,12 +19,29 @@ critical finding, and 3 means dontrun couldn't scan the target.
 
 ## What it checks so far
 
-- Git hooks in any `.git/hooks` folder, including in nested repos and in zips
-  that wrap the project in a top-level folder.
-- Keys in `.git/config` and `.git/config.worktree` that git runs as commands,
-  such as `core.fsmonitor`, `core.pager`, `core.hooksPath` and filter drivers.
-- Hostile zip entries: `..` or absolute paths, symlinks that point outside the
-  project, password-protected entries, and zip bombs.
+Critical means code runs without you choosing to run it, or the file has
+no honest reason to look the way it does. Warning means code runs on a
+normal action, such as an install, or that dontrun couldn't look.
+
+- Git: hooks shipped in any `.git/hooks` folder (always critical, since a
+  clone never brings them), suspicious hooks in committed hook folders such
+  as `.husky`, `.git/config` keys that git runs as commands, custom
+  `.gitattributes` drivers, and hostile `.gitmodules` paths and URLs.
+- Editors: VS Code tasks that run on folder open, settings that point VS
+  Code at a program the project ships, terminal variables such as
+  `NODE_OPTIONS`, dev container commands and home folder mounts, and
+  JetBrains startup tasks and file watchers.
+- AI agents: Claude Code hooks and command settings, `enableAllProjectMcpServers`,
+  MCP servers for Claude Code, Cursor, VS Code, Gemini CLI, Roo and Kiro, and
+  Cursor and Gemini hooks.
+- JavaScript: install scripts (following `npm run` chains), git and URL
+  dependencies, `.npmrc` program settings and registries, `yarnPath`,
+  `.pnpmfile.cjs`, and shipped `node_modules`.
+- Python: `setup.py`, suspicious `conftest.py`, `.pth` import lines,
+  `sitecustomize.py`, in-tree build backends, hatch, poetry and pdm build
+  hooks, and package indexes other than PyPI.
+- Zips: `..` or absolute paths, symlinks that point outside the project,
+  password-protected entries, and zip bombs.
 
 ## Development
 

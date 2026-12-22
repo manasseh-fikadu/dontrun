@@ -82,3 +82,11 @@ def scan_json(capsys: pytest.CaptureFixture[str]) -> Scan:
 def rules(report: dict[str, Any]) -> set[tuple[str, str, str]]:
     """(severity, rule_id, path) for each finding, for easy assertions."""
     return {(f["severity"], f["rule_id"], f["path"]) for f in report["findings"]}
+
+
+def write_files(root: Path, files: dict[str, str]) -> Path:
+    for rel, content in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    return root

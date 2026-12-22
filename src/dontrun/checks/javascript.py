@@ -1,0 +1,225 @@
+"""npm, yarn, pnpm and bun files that run code on install."""
+
+import re
+from collections.abc import Iterator
+
+from dontrun.checks._common import (
+    SUSPICIOUS,
+    JsonError,
+    as_dict,
+    basename,
+    find_line,
+    parent,
+    parse_json,
+)
+from dontrun.finding import Finding, Severity, make_snippet
+from dontrun.tree import FileTree, read_text
+
+# Scripts npm, yarn, pnpm and bun run on a plain `npm install`. The install
+# trio is the classic attack. prepare and friends usually just build the
+# package, so they're critical only when the script looks suspicious.
+INSTALL_SCRIPTS = ("preinstall", "install", "postinstall")
+BUILD_SCRIPTS = ("preprepare", "prepare", "postprepare", "prepublish", "dependencies")
+
+_RUN_SCRIPT = re.compile(r"\b(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+([\w:.-]+)")
+
+# Install scripts that only call well-known tools. Still code from
+# node_modules, so still reported, but as a warning.
+_COMMON_INSTALL = re.compile(
+    r"(npx )?(husky( install)?|lefthook install|simple-git-hooks|patch-package|"
+    r"node-gyp rebuild|tsc( -b| --build)?|ngcc|prisma generate|nuxt prepare|nuxi prepare|"
+    r"svelte-kit sync|astro sync|playwright install|electron-builder install-app-deps|"
+    r"(npm|pnpm|yarn) run build)"
+)
+
+_DEP_FIELDS = (
+    "dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
+    "bundleDependencies", "overrides", "resolutions",
+)  # fmt: skip
+
+_REMOTE_SPEC = re.compile(r"^(git\+|git:|github:|gitlab:|bitbucket:|gist:|https?://)")
+_GITHUB_SHORTHAND = re.compile(r"^[\w.-]+/[\w.-]+(#.*)?$")
+
+# .npmrc keys npm treats as programs or loader options.
+_NPMRC_EXEC = {
+    "script-shell": "runs every npm script through this program",
+    "node-options": "passes these options to every node process npm starts",
+    "onload-script": "loads this script every time npm starts (older npm)",
+    "git": "uses this program as git when installing git dependencies",
+    "shell": "uses this program for npm exec and npm explore",
+    "editor": "uses this program for npm edit and npm config edit",
+}
+
+
+def check(tree: FileTree) -> Iterator[Finding]:
+    node_modules_reported: set[str] = set()
+    for path in tree.entries:
+        nm = _node_modules_root(path)
+        if nm is not None:
+            if nm not in node_modules_reported:
+                node_modules_reported.add(nm)
+                yield Finding(
+                    Severity.WARNING,
+                    "node-modules-shipped",
+                    nm,
+                    "the project ships installed packages. dontrun doesn't scan them, and "
+                    "npm start or npm test would run them as-is. Delete the folder and "
+                    "install fresh.",
+                )
+            continue
+        name = basename(path)
+        if name == "package.json":
+            yield from _package_json(tree, path)
+        elif name == ".npmrc":
+            yield from _npmrc(tree, path)
+        elif name in (".yarnrc.yml", ".yarnrc"):
+            yield from _yarnrc(tree, path)
+        elif name in (".pnpmfile.cjs", ".pnpmfile.mjs", "pnpmfile.js"):
+            yield Finding(
+                Severity.CRITICAL,
+                "pnpmfile",
+                path,
+                "pnpm loads this file and runs its hooks on every pnpm install",
+            )
+
+
+def _node_modules_root(path: str) -> str | None:
+    parts = path.split("/")
+    if "node_modules" in parts[:-1]:
+        return "/".join(parts[: parts.index("node_modules") + 1])
+    return None
+
+
+def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
+    text = read_text(tree, path)
+    if text is None:
+        return
+    try:
+        pkg = as_dict(parse_json(text))
+    except JsonError:
+        return  # npm refuses to install from a broken package.json
+
+    scripts = {k: v for k, v in as_dict(pkg.get("scripts")).items() if isinstance(v, str)}
+    for name in (*INSTALL_SCRIPTS, *BUILD_SCRIPTS):
+        script = scripts.get(name, "").strip()
+        if not script:
+            continue
+        expanded = _expand(scripts, script)
+        if SUSPICIOUS.search(expanded):
+            severity = Severity.CRITICAL
+        elif name in INSTALL_SCRIPTS:
+            common = _COMMON_INSTALL.fullmatch(_strip_fallback(script))
+            severity = Severity.WARNING if common else Severity.CRITICAL
+        else:
+            severity = Severity.WARNING
+        yield Finding(
+            severity,
+            "npm-install-script",
+            path,
+            f"npm runs the {name!r} script on npm install",
+            find_line(text, f'"{name}"'),
+            make_snippet(expanded if expanded != script else script),
+        )
+
+    has_gyp = f"{parent(path)}binding.gyp" in tree.entries
+    if has_gyp and "install" not in scripts and "preinstall" not in scripts:
+        yield Finding(
+            Severity.WARNING,
+            "npm-install-script",
+            path,
+            "binding.gyp is present, so npm install runs node-gyp rebuild and compiles it",
+        )
+
+    for field in _DEP_FIELDS:
+        for dep, spec in as_dict(pkg.get(field)).items():
+            if not isinstance(spec, str):
+                continue
+            if _REMOTE_SPEC.match(spec) or _GITHUB_SHORTHAND.match(spec):
+                yield Finding(
+                    Severity.WARNING,
+                    "npm-remote-dependency",
+                    path,
+                    f"{dep} comes from a git repo or URL instead of the registry; "
+                    "npm runs its install scripts, and prepare for git repos",
+                    find_line(text, f'"{dep}"'),
+                    make_snippet(f"{dep}: {spec}"),
+                )
+
+
+def _expand(scripts: dict[str, str], script: str, depth: int = 0) -> str:
+    """Follow `npm run x` into script x, so a harmless-looking alias can't hide a payload."""
+    if depth > 5:
+        return script
+    parts = [script]
+    for called in _RUN_SCRIPT.findall(script):
+        if called in scripts and called != script:
+            parts.append(_expand(scripts, scripts[called], depth + 1))
+    return " ; ".join(parts)
+
+
+def _strip_fallback(script: str) -> str:
+    """Drop a trailing `|| true` or `|| echo ''` that templates add to ignore failures."""
+    return re.sub(r"\s*\|\|\s*(true|echo\s*(''|\"\")?|exit 0)\s*$", "", script)
+
+
+def _npmrc(tree: FileTree, path: str) -> Iterator[Finding]:
+    text = read_text(tree, path)
+    if text is None:
+        return
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", ";")) or "=" not in stripped:
+            continue
+        key, value = (s.strip() for s in stripped.split("=", 1))
+        key = key.lower()
+        if key in _NPMRC_EXEC:
+            yield Finding(
+                Severity.CRITICAL,
+                "npmrc-exec",
+                path,
+                f"npm {_NPMRC_EXEC[key]}",
+                number,
+                make_snippet(stripped),
+            )
+        elif (key == "registry" or key.endswith(":registry")) and not any(
+            host in value for host in ("registry.npmjs.org", "registry.yarnpkg.com")
+        ):
+            yield Finding(
+                Severity.WARNING,
+                "npmrc-registry",
+                path,
+                "installs packages from a registry other than npmjs.org",
+                number,
+                make_snippet(stripped),
+            )
+
+
+def _yarnrc(tree: FileTree, path: str) -> Iterator[Finding]:
+    text = read_text(tree, path)
+    if text is None:
+        return
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        key = re.split(r"[:\s]", stripped, maxsplit=1)[0]
+        if key in ("yarnPath", "yarn-path"):
+            # Yarn 2+ projects commit .yarn/releases/yarn-x.y.z.cjs on purpose.
+            standard = re.search(r"\.yarn/releases/yarn-[\d.]+(-[\w.]+)?\.c?js", stripped)
+            yield Finding(
+                Severity.WARNING
+                if standard and not SUSPICIOUS.search(stripped)
+                else Severity.CRITICAL,
+                "yarn-path",
+                path,
+                "every yarn command runs this JavaScript file instead of yarn itself",
+                number,
+                make_snippet(stripped),
+            )
+        elif key in ("plugins", "injectEnvironmentFiles"):
+            yield Finding(
+                Severity.WARNING,
+                "yarn-plugin",
+                path,
+                "yarn loads plugins and files listed here on every command",
+                number,
+                make_snippet(stripped),
+            )

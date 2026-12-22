@@ -105,7 +105,10 @@ empty `Assessment.md` on `main` and the brief on an `assessment` branch.
    model, text and JSON output, and the git hook and git config checks. Done
    when dontrun reports the defanged fixture as critical and exits 2.
 2. `.gitattributes` and `.gitmodules`, then editor, AI agent, JavaScript and
-   Python checks.
+   Python checks. Hooks shipped in `.git/hooks` stay critical, but committed
+   hook folders (`core.hooksPath`, `.husky`) are reported only when a hook
+   looks suspicious, because husky is everywhere. A VS Code setting that
+   points at a program is critical only when the project ships that file.
 3. Branch and tag scanning with dulwich.
 4. Content patterns, fake file types, and the borrowed indicator list.
 5. Release: a README telling the Upwork story, `uv tool install` and pipx
