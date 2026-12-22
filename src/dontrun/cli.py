@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import NoReturn
 
 from dontrun import __version__
+from dontrun import demo as demo_module
 from dontrun.report import exit_code, safe, to_json, to_text
 from dontrun.rules import RULES, Severity, rule_text
-from dontrun.scanner import scan_all
-from dontrun.tree import MIB, Limits, NotScannable, open_tree
+from dontrun.scanner import ScanResult, scan_all
+from dontrun.tree import MIB, Limits, NotScannable, ZipTree, open_tree
 
 EXIT_ERROR = 3
 
@@ -37,7 +38,8 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "Exit codes: 0 clean, 1 warnings, 2 critical, 3 couldn't scan. "
-            "Run 'dontrun explain' to list the rules, or 'dontrun explain RULE' for one."
+            "Run 'dontrun explain' to list the rules, or 'dontrun explain RULE' for one. "
+            "Run 'dontrun demo' to scan a harmless copy of a booby-trapped repo."
         ),
     )
     parser.add_argument("target", type=Path, help="folder or .zip to scan")
@@ -110,11 +112,34 @@ def explain(argv: list[str]) -> int:
     return 0
 
 
+def demo(argv: list[str]) -> int:
+    """Scan a harmless copy of the Upwork sample, built in memory."""
+    parser = _Parser(prog="dontrun demo", description=demo_module.__doc__)
+    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    args = parser.parse_args(argv)
+    limits = Limits()
+    with ZipTree(demo_module.build_zip(), limits, label=demo_module.LABEL) as tree:
+        result = scan_all(tree, limits)
+    return _report(demo_module.LABEL, result, as_json=args.json)
+
+
+def _report(label: str, result: ScanResult, *, as_json: bool) -> int:
+    if as_json:
+        print(to_json(label, result.findings, result.refs_scanned))
+    else:
+        color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        print(to_text(label, result.findings, color=color, refs_scanned=result.refs_scanned))
+    return exit_code(result.findings)
+
+
 def run(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    # `explain` is a word, not a flag, so a folder named "explain" needs ./explain.
+    # `explain` and `demo` are words, not flags, so a folder with one of those
+    # names needs a path such as ./explain.
     if argv[:1] == ["explain"]:
         return explain(argv[1:])
+    if argv[:1] == ["demo"]:
+        return demo(argv[1:])
     args = _build_parser().parse_args(argv)
     limits = Limits(
         max_file_size=args.max_file_size * MIB,
@@ -137,13 +162,7 @@ def run(argv: list[str] | None = None) -> int:
         for f in result.findings
         if f.severity >= floor and not any(fnmatch.fnmatchcase(f.path, p) for p in patterns)
     ]
-
-    if args.json:
-        print(to_json(str(target), result.findings, result.refs_scanned))
-    else:
-        color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
-        print(to_text(str(target), result.findings, color=color, refs_scanned=result.refs_scanned))
-    return exit_code(result.findings)
+    return _report(str(target), result, as_json=args.json)
 
 
 def main() -> NoReturn:

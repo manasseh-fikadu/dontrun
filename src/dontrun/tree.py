@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
-from typing import Protocol, Self
+from typing import IO, Protocol, Self
 
 from dontrun.finding import Finding, Severity
 
@@ -169,7 +169,11 @@ class DirTree(BaseTree):
             path = prefix + child.name
             st = child.stat(follow_symlinks=False)
             if stat.S_ISLNK(st.st_mode):
-                yield path, st, str(Path(child.path).readlink())
+                target = str(Path(child.path).readlink())
+                if os.name == "nt":
+                    # Windows stores link targets with backslashes; paths here use "/".
+                    target = target.replace("\\", "/")
+                yield path, st, target
             elif stat.S_ISDIR(st.st_mode):
                 yield from self._walk(Path(child.path), path + "/")
             elif stat.S_ISREG(st.st_mode):
@@ -200,8 +204,10 @@ class DirTree(BaseTree):
 class ZipTree(BaseTree):
     """A zip file, read in place without extracting anything."""
 
-    def __init__(self, path: Path, limits: Limits = Limits()) -> None:
-        super().__init__(str(path), limits)
+    def __init__(
+        self, path: Path | IO[bytes], limits: Limits = Limits(), label: str | None = None
+    ) -> None:
+        super().__init__(label or str(path), limits)
         self._zip = zipfile.ZipFile(path)
         self._infos: dict[str, zipfile.ZipInfo] = {}
         try:

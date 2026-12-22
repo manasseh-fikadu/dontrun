@@ -44,7 +44,7 @@ def test_text_report_names_each_hook(upwork_repo: Path, capsys: pytest.CaptureFi
     out = capsys.readouterr().out
     assert "CRITICAL  .git/hooks/post-checkout:3  [git-hook]" in out
     assert "CRITICAL  .git/hooks/pre-commit:3  [git-hook]" in out
-    assert "2 critical, 0 warning" in out
+    assert "2 critical, 0 warnings" in out
 
 
 def test_scanning_runs_no_hook(upwork_repo: Path, scan_json: Scan) -> None:

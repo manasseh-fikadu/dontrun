@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security bug
+    url: https://github.com/wubeZ/dontrun/security/advisories/new
+    about: Anything that makes dontrun run, extract or write. Report it privately.

@@ -1,0 +1,24 @@
+name: Bug
+description: dontrun crashed, hung, or did something else wrong
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: dontrun version
+      description: Output of `dontrun --version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected, and what you got.
+    validations:
+      required: true
