@@ -11,6 +11,7 @@ from dontrun.checks import (
     git_hooks,
     javascript,
     python,
+    shell_env,
 )
 from dontrun.checks._common import CACHE_DIRS, is_vendored
 from dontrun.finding import Finding
@@ -26,6 +27,7 @@ CHECKS: tuple[Check, ...] = (
     ai_agents.check,
     javascript.check,
     python.check,
+    shell_env.check,
     content.check,
 )
 
