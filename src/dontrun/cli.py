@@ -14,6 +14,7 @@ from typing import NoReturn
 
 from dontrun import __version__
 from dontrun import demo as demo_module
+from dontrun import harden as harden_module
 from dontrun.report import exit_code, safe, to_json, to_text
 from dontrun.rules import RULES, Severity, rule_text
 from dontrun.scanner import ScanResult, scan_all
@@ -39,7 +40,8 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Exit codes: 0 clean, 1 warnings, 2 critical, 3 couldn't scan. "
             "Run 'dontrun explain' to list the rules, or 'dontrun explain RULE' for one. "
-            "Run 'dontrun demo' to scan a harmless copy of a booby-trapped repo."
+            "Run 'dontrun demo' to scan a harmless copy of a booby-trapped repo, "
+            "or 'dontrun harden' to check your own git, editor and npm settings."
         ),
     )
     parser.add_argument("target", type=Path, help="folder or .zip to scan")
@@ -123,6 +125,20 @@ def demo(argv: list[str]) -> int:
     return _report(demo_module.LABEL, result, as_json=args.json)
 
 
+def harden(argv: list[str]) -> int:
+    """Check your own git, editor and npm settings. Reads them; changes nothing."""
+    parser = _Parser(prog="dontrun harden", description=harden.__doc__)
+    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    args = parser.parse_args(argv)
+    areas = harden_module.run(harden_module.Env.current())
+    if args.json:
+        print(harden_module.to_json(areas))
+    else:
+        color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        print(harden_module.to_text(areas, color=color))
+    return harden_module.exit_code(areas)
+
+
 def _report(label: str, result: ScanResult, *, as_json: bool) -> int:
     if as_json:
         print(to_json(label, result.findings, result.refs_scanned))
@@ -134,12 +150,14 @@ def _report(label: str, result: ScanResult, *, as_json: bool) -> int:
 
 def run(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    # `explain` and `demo` are words, not flags, so a folder with one of those
+    # `explain`, `demo` and `harden` are words, not flags, so a folder with one of those
     # names needs a path such as ./explain.
     if argv[:1] == ["explain"]:
         return explain(argv[1:])
     if argv[:1] == ["demo"]:
         return demo(argv[1:])
+    if argv[:1] == ["harden"]:
+        return harden(argv[1:])
     args = _build_parser().parse_args(argv)
     limits = Limits(
         max_file_size=args.max_file_size * MIB,

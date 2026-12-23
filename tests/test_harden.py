@@ -1,0 +1,259 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from dontrun import cli, harden
+from dontrun.harden import Env, Status
+
+
+def make_env(
+    home: Path,
+    *,
+    platform: str = "darwin",
+    environ: dict[str, str] | None = None,
+    installed: tuple[str, ...] = ("npm", "yarn"),
+) -> Env:
+    return Env(
+        home=home,
+        environ=environ or {},
+        platform=platform,
+        which=lambda name: f"/usr/bin/{name}" if name in installed else None,
+    )
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def statuses(env: Env) -> dict[tuple[str, str], Status]:
+    return {
+        (area, check.setting.split()[0]): check.status
+        for area, checks in harden.run(env)
+        for check in checks or []
+    }
+
+
+def installed_areas(env: Env) -> set[str]:
+    return {area for area, checks in harden.run(env) if checks is not None}
+
+
+MAC_SUPPORT = Path("Library/Application Support")
+
+
+# git
+
+
+def test_git_settings_missing_on_a_fresh_home(tmp_path: Path) -> None:
+    found = statuses(make_env(tmp_path))
+    assert found["git", "core.hooksPath"] is Status.MISSING
+    assert found["git", "safe.bareRepository"] is Status.MISSING
+
+
+def test_git_settings_ok(tmp_path: Path) -> None:
+    write(
+        tmp_path / ".gitconfig",
+        "[core]\n\thooksPath = ~/.config/git/no-hooks\n[safe]\n\tbareRepository = explicit\n",
+    )
+    found = statuses(make_env(tmp_path))
+    assert found["git", "core.hooksPath"] is Status.OK
+    assert found["git", "safe.bareRepository"] is Status.OK
+
+
+def test_git_follows_includes(tmp_path: Path) -> None:
+    write(tmp_path / ".gitconfig", "[include]\n\tpath = extra.gitconfig\n")
+    write(tmp_path / "extra.gitconfig", "[core]\n\thooksPath = /tmp/none\n")
+    assert statuses(make_env(tmp_path))["git", "core.hooksPath"] is Status.OK
+
+
+def test_git_reads_xdg_config(tmp_path: Path) -> None:
+    write(tmp_path / ".config" / "git" / "config", "[core]\n\thooksPath = /tmp/none\n")
+    assert statuses(make_env(tmp_path))["git", "core.hooksPath"] is Status.OK
+
+
+def test_git_config_global_override(tmp_path: Path) -> None:
+    write(tmp_path / ".gitconfig", "[core]\n\thooksPath = /tmp/none\n")
+    write(tmp_path / "other", "[user]\n\tname = x\n")
+    env = make_env(tmp_path, environ={"GIT_CONFIG_GLOBAL": str(tmp_path / "other")})
+    assert statuses(env)["git", "core.hooksPath"] is Status.MISSING
+
+
+def test_git_other_bare_repository_value_is_missing(tmp_path: Path) -> None:
+    write(tmp_path / ".gitconfig", "[safe]\n\tbareRepository = all\n")
+    assert statuses(make_env(tmp_path))["git", "safe.bareRepository"] is Status.MISSING
+
+
+def test_git_unreadable_config(tmp_path: Path) -> None:
+    write(tmp_path / ".gitconfig", "[core\nthis is not a config\n")
+    assert statuses(make_env(tmp_path))["git", "core.hooksPath"] is Status.UNREADABLE
+
+
+# Editors
+
+
+def test_editors_not_installed(tmp_path: Path) -> None:
+    areas = installed_areas(make_env(tmp_path))
+    assert not areas & {"VS Code", "Cursor", "Windsurf", "VSCodium"}
+
+
+def test_vscode_defaults(tmp_path: Path) -> None:
+    (tmp_path / MAC_SUPPORT / "Code" / "User").mkdir(parents=True)
+    found = statuses(make_env(tmp_path))
+    assert found["VS Code", "task.allowAutomaticTasks"] is Status.MISSING
+    assert found["VS Code", "security.workspace.trust.enabled"] is Status.OK
+
+
+def test_cursor_defaults_are_risky(tmp_path: Path) -> None:
+    (tmp_path / MAC_SUPPORT / "Cursor" / "User").mkdir(parents=True)
+    found = statuses(make_env(tmp_path))
+    assert found["Cursor", "task.allowAutomaticTasks"] is Status.RISKY
+    assert found["Cursor", "security.workspace.trust.enabled"] is Status.RISKY
+
+
+def test_unchecked_editor_defaults_are_missing(tmp_path: Path) -> None:
+    (tmp_path / MAC_SUPPORT / "Windsurf" / "User").mkdir(parents=True)
+    found = statuses(make_env(tmp_path))
+    assert found["Windsurf", "task.allowAutomaticTasks"] is Status.MISSING
+    assert found["Windsurf", "security.workspace.trust.enabled"] is Status.MISSING
+
+
+def test_editor_settings_with_comments_and_trailing_commas(tmp_path: Path) -> None:
+    write(
+        tmp_path / MAC_SUPPORT / "Cursor" / "User" / "settings.json",
+        """{
+  // tasks
+  "task.allowAutomaticTasks": "off", /* inline */
+  "security.workspace.trust.enabled": true,
+  "http.proxy": "http://example.com/a//b",
+}
+""",
+    )
+    found = statuses(make_env(tmp_path))
+    assert found["Cursor", "task.allowAutomaticTasks"] is Status.OK
+    assert found["Cursor", "security.workspace.trust.enabled"] is Status.OK
+
+
+def test_editor_nested_settings(tmp_path: Path) -> None:
+    write(
+        tmp_path / MAC_SUPPORT / "Code" / "User" / "settings.json",
+        '{"task": {"allowAutomaticTasks": "on"}, "security.workspace.trust.enabled": false}',
+    )
+    found = statuses(make_env(tmp_path))
+    assert found["VS Code", "task.allowAutomaticTasks"] is Status.RISKY
+    assert found["VS Code", "security.workspace.trust.enabled"] is Status.RISKY
+
+
+def test_editor_unreadable_settings(tmp_path: Path) -> None:
+    write(tmp_path / MAC_SUPPORT / "Code" / "User" / "settings.json", "{ not json")
+    found = statuses(make_env(tmp_path))
+    assert found["VS Code", "task.allowAutomaticTasks"] is Status.UNREADABLE
+
+
+def test_comment_markers_inside_strings_survive() -> None:
+    assert harden.parse_jsonc('{"a": "x // y /* z */", "b": [1,],}') == {
+        "a": "x // y /* z */",
+        "b": [1],
+    }
+
+
+@pytest.mark.parametrize(
+    ("platform", "environ", "folder"),
+    [
+        ("linux", {}, Path(".config/Code/User")),
+        ("linux", {"XDG_CONFIG_HOME": "XDG"}, Path("XDG/Code/User")),
+        ("win32", {"APPDATA": "Roaming"}, Path("Roaming/Code/User")),
+    ],
+)
+def test_editor_folders_per_platform(
+    tmp_path: Path, platform: str, environ: dict[str, str], folder: Path
+) -> None:
+    environ = {k: str(tmp_path / v) for k, v in environ.items()}
+    (tmp_path / folder).mkdir(parents=True)
+    env = make_env(tmp_path, platform=platform, environ=environ)
+    assert "VS Code" in installed_areas(env)
+
+
+# Package managers
+
+
+def test_package_managers_not_installed(tmp_path: Path) -> None:
+    areas = installed_areas(make_env(tmp_path, installed=()))
+    assert not areas & {"npm", "Yarn"}
+
+
+def test_npm_and_yarn_missing(tmp_path: Path) -> None:
+    found = statuses(make_env(tmp_path))
+    assert found["npm", "ignore-scripts=true"] is Status.MISSING
+    assert found["Yarn", "enableScripts:"] is Status.MISSING
+
+
+def test_npm_and_yarn_ok(tmp_path: Path) -> None:
+    write(tmp_path / ".npmrc", "registry=https://registry.npmjs.org/\nignore-scripts = true\n")
+    write(tmp_path / ".yarnrc.yml", "nodeLinker: node-modules\nenableScripts: false\n")
+    found = statuses(make_env(tmp_path))
+    assert found["npm", "ignore-scripts=true"] is Status.OK
+    assert found["Yarn", "enableScripts:"] is Status.OK
+
+
+def test_yarn_classic(tmp_path: Path) -> None:
+    write(tmp_path / ".yarnrc", "ignore-scripts true\n")
+    assert statuses(make_env(tmp_path))["Yarn", "enableScripts:"] is Status.OK
+
+
+def test_npm_environment_variable_wins(tmp_path: Path) -> None:
+    write(tmp_path / ".npmrc", "ignore-scripts=true\n")
+    env = make_env(tmp_path, environ={"NPM_CONFIG_IGNORE_SCRIPTS": "false"})
+    assert statuses(env)["npm", "ignore-scripts=true"] is Status.MISSING
+
+
+# Output and promises
+
+
+def test_exit_code(tmp_path: Path) -> None:
+    assert harden.exit_code(harden.run(make_env(tmp_path))) == 1
+    write(
+        tmp_path / ".gitconfig",
+        "[core]\n\thooksPath = /tmp/none\n[safe]\n\tbareRepository = explicit\n",
+    )
+    assert harden.exit_code(harden.run(make_env(tmp_path, installed=()))) == 0
+
+
+def test_text_output(tmp_path: Path) -> None:
+    (tmp_path / MAC_SUPPORT / "Cursor" / "User").mkdir(parents=True)
+    text = harden.to_text(harden.run(make_env(tmp_path, installed=("npm",))))
+    assert "Cursor\n  risky" in text
+    assert "Yarn: not installed" in text
+    assert "fix: git config --global safe.bareRepository explicit" in text
+    assert text.endswith(harden.CLOSING)
+
+
+def test_json_output(tmp_path: Path) -> None:
+    doc = json.loads(harden.to_json(harden.run(make_env(tmp_path))))
+    assert doc["command"] == "harden"
+    git = next(a for a in doc["areas"] if a["area"] == "git")
+    assert git["installed"] is True
+    assert {c["status"] for c in git["checks"]} == {"missing"}
+
+
+def test_text_escapes_control_characters(tmp_path: Path) -> None:
+    write(tmp_path / ".gitconfig", "[safe]\n\tbareRepository = x\x1b[2J\n")
+    text = harden.to_text(harden.run(make_env(tmp_path)))
+    assert "\x1b" not in text
+
+
+def test_harden_writes_nothing(tmp_path: Path) -> None:
+    write(tmp_path / ".gitconfig", "[user]\n\tname = x\n")
+    write(tmp_path / MAC_SUPPORT / "Cursor" / "User" / "settings.json", "{}")
+    before = {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+    harden.to_text(harden.run(make_env(tmp_path)))
+    after = {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+    assert before == after
+
+
+def test_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(Env, "current", lambda: make_env(tmp_path))
+    assert cli.run(["harden", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["command"] == "harden"
