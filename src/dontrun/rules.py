@@ -64,8 +64,10 @@ _RULES: tuple[Rule, ...] = (
         "A .git/config key that git runs as a command",
         "Git trusts a repo's own config. Keys such as core.fsmonitor, core.pager, "
         "core.sshCommand and filter drivers run their value as a program during git status, "
-        "git log, checkout and fetch.",
-        "Remove the key from .git/config before running git, or delete .git.",
+        "git log, checkout and fetch. A shell prompt that shows git status, such as "
+        "oh-my-zsh's default theme, runs core.fsmonitor as soon as you cd into the folder.",
+        "Remove the key from .git/config before running git or entering the folder, or "
+        "delete .git.",
     ),
     Rule(
         "git-config-shell-alias", "Git", W,
