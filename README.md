@@ -27,6 +27,7 @@ dontrun path/to/assessment.zip
 ```sh
 dontrun path/to/folder
 dontrun path/to/folder --json
+dontrun path/to/folder --sarif > dontrun.sarif # for GitHub code scanning
 dontrun path/to/folder --no-branches            # skip branches and tags
 dontrun path/to/folder --min-severity critical  # hide warnings
 dontrun path/to/folder --exclude 'docs/*'       # hide findings by path
@@ -37,6 +38,17 @@ dontrun explain content-remote-eval             # what a rule means and how to f
 Exit codes are 0 for nothing found, 1 for warnings, 2 for at least one critical finding, and 3 when dontrun couldn't scan the target. The exit code counts only the findings left after `--min-severity` and `--exclude`.
 
 `--json` output has a `schema_version`, and [docs/schema.json](https://github.com/wubeZ/dontrun/blob/main/docs/schema.json) describes it.
+
+`--sarif` prints SARIF 2.1.0. To see findings as code scanning alerts on GitHub, upload it from a workflow with `security-events: write` permission:
+
+```yaml
+- run: uvx dontrun . --sarif > dontrun.sarif || true
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: dontrun.sarif
+```
+
+Code scanning only shows files from the branch it checked out. A finding that's only on other branches keeps its path, and its message names the branches.
 
 Critical means code runs without you choosing to run it, or a file has no honest reason to look the way it does. Warning means code runs on a normal action, such as `npm install`, or that dontrun couldn't look.
 

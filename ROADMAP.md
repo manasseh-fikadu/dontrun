@@ -25,10 +25,11 @@ These hold for every change. Breaking one is a security bug (see [SECURITY.md](S
 - `.envrc` files, which direnv runs when you `cd` into the folder.
 - docker compose files that mount the home folder, credentials, the host's root or the Docker socket.
 - `dontrun harden`, which reports missing git, editor, shell prompt, package manager, direnv, mise and AI agent settings.
+- A rule for projects that turn install scripts back on.
+- SARIF output for GitHub code scanning.
 
 ## Next
 
-- SARIF output for GitHub code scanning ([#7](https://github.com/wubeZ/dontrun/issues/7)).
 - A GitHub Action that scans pull requests for newly added files that run on their own, such as a `postinstall` script, a folder-open task or an agent hook.
 - `dontrun watch`, which scans new zips and project folders in Downloads ([#8](https://github.com/wubeZ/dontrun/issues/8)).
 - `dontrun harden --apply` to make the changes after a backup, and checks for more agents such as Cursor and Gemini CLI ([#9](https://github.com/wubeZ/dontrun/issues/9)).
@@ -45,5 +46,5 @@ Suggestions are welcome as issues. A missed detection with a defanged sample is 
 - Package metadata follows PEP 621 with an SPDX license expression (PEP 639), and the package ships `py.typed` (PEP 561).
 - Releases use PyPI Trusted Publishing with PEP 740 attestations, plus GitHub artifact attestations for the files on the GitHub release.
 - The repo aims for a high OpenSSF Scorecard score and the OpenSSF Best Practices "passing" badge.
-- JSON output has a JSON Schema (draft 2020-12). SARIF output will follow SARIF 2.1.0.
+- JSON output has a JSON Schema (draft 2020-12). SARIF output follows SARIF 2.1.0 and is tested against the OASIS schema.
 - Color output honors `NO_COLOR`.
