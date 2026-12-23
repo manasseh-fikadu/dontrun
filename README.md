@@ -47,9 +47,18 @@ dontrun harden
 dontrun harden --json
 ```
 
-`dontrun harden` checks the settings on your machine that block these attacks even when you forget to scan: a global `core.hooksPath` and `safe.bareRepository` in git, automatic tasks and Workspace Trust in VS Code, Cursor, Windsurf and VSCodium, and install scripts in npm and Yarn. For each missing setting it shows what the setting blocks, what it breaks, and the command or line that fixes it. It reads your own config files only, without running git, and changes nothing. It exits with 0 when every setting is in place and 1 when something is missing.
+`dontrun harden` checks the settings on your machine that block these attacks even when you forget to scan:
 
-Cursor 3.34 runs a project's folder-open tasks with no prompt unless you set `task.allowAutomaticTasks` to `"off"` and turn Workspace Trust on, so `harden` reports both as risky until you do.
+- git: a global `core.hooksPath` and `safe.bareRepository`
+- VS Code, Cursor, Windsurf and VSCodium: automatic tasks and Workspace Trust
+- your shell prompt: whether it runs `git status` when you `cd` into a folder
+- npm and Yarn: install scripts
+- direnv and mise: trusted paths that cover your home, Downloads or Desktop folder
+- Claude Code and Codex: settings that start a project's MCP servers or run commands without asking
+
+For each missing or risky setting it shows what the setting blocks, what it breaks, and the command or line that fixes it. It reads your own config files only, without running git, and changes nothing. It exits with 0 when every setting is in place and 1 when something is missing.
+
+Two defaults are worth knowing about. Cursor 3.34 runs a project's folder-open tasks with no prompt unless you set `task.allowAutomaticTasks` to `"off"` and turn Workspace Trust on. And a shell prompt that shows git status, such as oh-my-zsh's default theme or bash's `__git_ps1` with `GIT_PS1_SHOWDIRTYSTATE`, runs the `core.fsmonitor` command from a folder's `.git/config` as soon as you `cd` into it. powerlevel10k doesn't, because it reads the repo without running git.
 
 ## What it checks
 
