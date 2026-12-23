@@ -64,8 +64,10 @@ _RULES: tuple[Rule, ...] = (
         "A .git/config key that git runs as a command",
         "Git trusts a repo's own config. Keys such as core.fsmonitor, core.pager, "
         "core.sshCommand and filter drivers run their value as a program during git status, "
-        "git log, checkout and fetch.",
-        "Remove the key from .git/config before running git, or delete .git.",
+        "git log, checkout and fetch. A shell prompt that shows git status, such as "
+        "oh-my-zsh's default theme, runs core.fsmonitor as soon as you cd into the folder.",
+        "Remove the key from .git/config before running git or entering the folder, or "
+        "delete .git.",
     ),
     Rule(
         "git-config-shell-alias", "Git", W,
@@ -270,6 +272,14 @@ _RULES: tuple[Rule, ...] = (
         "Yarn plugins or injected files",
         "Yarn loads them on every command.",
         "Read the plugins.",
+    ),
+    Rule(
+        "install-scripts-enabled", "JavaScript", W,
+        "A project setting that turns install scripts back on",
+        "ignore-scripts=false in .npmrc, enableScripts: true in .yarnrc.yml, or pnpm's "
+        "dangerouslyAllowAllBuilds overrides the same setting in your own config, so "
+        "install scripts run even after you turned them off.",
+        "Remove the line, and read the install scripts in package.json before installing.",
     ),
     Rule(
         "pnpmfile", "JavaScript", C,

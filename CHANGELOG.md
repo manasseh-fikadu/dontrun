@@ -6,11 +6,20 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - `direnv-envrc`: an `.envrc` that runs more than direnv's own setup commands. Critical when it downloads, decodes, pipes into a shell or opens a raw socket.
 - `compose-home-mount`: a docker compose volume from your home folder, a credential folder such as `~/.ssh` or `~/.aws`, or the host's root.
 - `compose-host-access`: the Docker socket, `privileged: true` or `pid: host` in a compose file.
+- `install-scripts-enabled`: a project `.npmrc`, `.yarnrc.yml`, `.yarnrc` or `pnpm-workspace.yaml` that turns install scripts back on, overriding the same setting in your own config.
+- `--sarif` prints SARIF 2.1.0 for GitHub code scanning, on scans and on `dontrun demo`. Every rule is listed with its text and a `security-severity`, and the output is tested against the OASIS schema.
+- `dontrun harden`: checks your own git, editor, shell prompt, npm, Yarn, direnv, mise, Claude Code and Codex settings that block these attacks, and shows the fix for each missing one. It reads config files only and changes nothing.
+
+### Changed
+
+- `git-config-command` now says that a shell prompt showing git status runs `core.fsmonitor` as soon as you `cd` into the folder.
 
 ## [0.1.0] - 2026-12-22
 
@@ -40,5 +49,6 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - Not yet tested against a large set of real malicious repos. Detection is
   only as good as the rules in `docs/rules.md`.
 
-[Unreleased]: https://github.com/wubeZ/dontrun/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wubeZ/dontrun/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wubeZ/dontrun/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wubeZ/dontrun/releases/tag/v0.1.0

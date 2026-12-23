@@ -27,6 +27,7 @@ dontrun path/to/assessment.zip
 ```sh
 dontrun path/to/folder
 dontrun path/to/folder --json
+dontrun path/to/folder --sarif > dontrun.sarif # for GitHub code scanning
 dontrun path/to/folder --no-branches            # skip branches and tags
 dontrun path/to/folder --min-severity critical  # hide warnings
 dontrun path/to/folder --exclude 'docs/*'       # hide findings by path
@@ -38,7 +39,38 @@ Exit codes are 0 for nothing found, 1 for warnings, 2 for at least one critical 
 
 `--json` output has a `schema_version`, and [docs/schema.json](https://github.com/wubeZ/dontrun/blob/main/docs/schema.json) describes it.
 
+`--sarif` prints SARIF 2.1.0. To see findings as code scanning alerts on GitHub, upload it from a workflow with `security-events: write` permission:
+
+```yaml
+- run: uvx dontrun . --sarif > dontrun.sarif || true
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: dontrun.sarif
+```
+
+Code scanning only shows files from the branch it checked out. A finding that's only on other branches keeps its path, and its message names the branches.
+
 Critical means code runs without you choosing to run it, or a file has no honest reason to look the way it does. Warning means code runs on a normal action, such as `npm install`, or that dontrun couldn't look.
+
+### Check your own settings
+
+```sh
+dontrun harden
+dontrun harden --json
+```
+
+`dontrun harden` checks the settings on your machine that block these attacks even when you forget to scan:
+
+- git: a global `core.hooksPath` and `safe.bareRepository`
+- VS Code, Cursor, Windsurf and VSCodium: automatic tasks and Workspace Trust
+- your shell prompt: whether it runs `git status` when you `cd` into a folder
+- npm and Yarn: install scripts
+- direnv and mise: trusted paths that cover your home, Downloads or Desktop folder
+- Claude Code and Codex: settings that start a project's MCP servers or run commands without asking
+
+For each missing or risky setting it shows what the setting blocks, what it breaks, and the command or line that fixes it. It reads your own config files only, without running git, and changes nothing. It exits with 0 when every setting is in place and 1 when something is missing.
+
+Two defaults are worth knowing about. Cursor 3.34 runs a project's folder-open tasks with no prompt unless you set `task.allowAutomaticTasks` to `"off"` and turn Workspace Trust on. And a shell prompt that shows git status, such as oh-my-zsh's default theme or bash's `__git_ps1` with `GIT_PS1_SHOWDIRTYSTATE`, runs the `core.fsmonitor` command from a folder's `.git/config` as soon as you `cd` into it. powerlevel10k doesn't, because it reads the repo without running git.
 
 ## What it checks
 

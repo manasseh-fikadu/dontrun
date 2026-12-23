@@ -34,7 +34,10 @@ def _rule(pattern: str, when: str, severity: Severity = Severity.CRITICAL) -> Ru
 # Names are section(.subsection).key with section and key lowercased, since git
 # compares those case-insensitively. Subsections keep their case.
 RULES: tuple[Rule, ...] = (
-    _rule(r"core\.fsmonitor", "on git status and most other commands"),
+    _rule(
+        r"core\.fsmonitor",
+        "on git status and most other commands, and on cd if your shell prompt shows git status",
+    ),
     _rule(r"core\.hookspath", "on every hook event, from the folder it names"),
     _rule(r"core\.pager", "on git log, diff and show"),
     _rule(r"pager\..+", "when the named git command pages its output"),

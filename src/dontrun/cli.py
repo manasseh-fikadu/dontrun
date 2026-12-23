@@ -14,8 +14,10 @@ from typing import NoReturn
 
 from dontrun import __version__
 from dontrun import demo as demo_module
+from dontrun import harden as harden_module
 from dontrun.report import exit_code, safe, to_json, to_text
 from dontrun.rules import RULES, Severity, rule_text
+from dontrun.sarif import to_sarif
 from dontrun.scanner import ScanResult, scan_all
 from dontrun.tree import MIB, Limits, NotScannable, ZipTree, open_tree
 
@@ -39,11 +41,12 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Exit codes: 0 clean, 1 warnings, 2 critical, 3 couldn't scan. "
             "Run 'dontrun explain' to list the rules, or 'dontrun explain RULE' for one. "
-            "Run 'dontrun demo' to scan a harmless copy of a booby-trapped repo."
+            "Run 'dontrun demo' to scan a harmless copy of a booby-trapped repo, "
+            "or 'dontrun harden' to check your own git, editor and npm settings."
         ),
     )
     parser.add_argument("target", type=Path, help="folder or .zip to scan")
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    _add_format(parser)
     parser.add_argument(
         "--no-branches",
         action="store_true",
@@ -115,17 +118,52 @@ def explain(argv: list[str]) -> int:
 def demo(argv: list[str]) -> int:
     """Scan a harmless copy of the Upwork sample, built in memory."""
     parser = _Parser(prog="dontrun demo", description=demo_module.__doc__)
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    _add_format(parser)
     args = parser.parse_args(argv)
     limits = Limits()
     with ZipTree(demo_module.build_zip(), limits, label=demo_module.LABEL) as tree:
         result = scan_all(tree, limits)
-    return _report(demo_module.LABEL, result, as_json=args.json)
+    return _report(demo_module.LABEL, result, args.format)
 
 
-def _report(label: str, result: ScanResult, *, as_json: bool) -> int:
-    if as_json:
+def harden(argv: list[str]) -> int:
+    """Check your own git, editor and npm settings. Reads them; changes nothing."""
+    parser = _Parser(prog="dontrun harden", description=harden.__doc__)
+    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    args = parser.parse_args(argv)
+    areas = harden_module.run(harden_module.Env.current())
+    if args.json:
+        print(harden_module.to_json(areas))
+    else:
+        color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        print(harden_module.to_text(areas, color=color))
+    return harden_module.exit_code(areas)
+
+
+def _add_format(parser: argparse.ArgumentParser) -> None:
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument(
+        "--json",
+        action="store_const",
+        const="json",
+        dest="format",
+        help="print JSON instead of text",
+    )
+    formats.add_argument(
+        "--sarif",
+        action="store_const",
+        const="sarif",
+        dest="format",
+        help="print SARIF 2.1.0, for GitHub code scanning",
+    )
+    parser.set_defaults(format="text")
+
+
+def _report(label: str, result: ScanResult, output: str) -> int:
+    if output == "json":
         print(to_json(label, result.findings, result.refs_scanned))
+    elif output == "sarif":
+        print(to_sarif(result.findings, result.refs_scanned))
     else:
         color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
         print(to_text(label, result.findings, color=color, refs_scanned=result.refs_scanned))
@@ -134,12 +172,14 @@ def _report(label: str, result: ScanResult, *, as_json: bool) -> int:
 
 def run(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    # `explain` and `demo` are words, not flags, so a folder with one of those
+    # `explain`, `demo` and `harden` are words, not flags, so a folder with one of those
     # names needs a path such as ./explain.
     if argv[:1] == ["explain"]:
         return explain(argv[1:])
     if argv[:1] == ["demo"]:
         return demo(argv[1:])
+    if argv[:1] == ["harden"]:
+        return harden(argv[1:])
     args = _build_parser().parse_args(argv)
     limits = Limits(
         max_file_size=args.max_file_size * MIB,
@@ -162,7 +202,7 @@ def run(argv: list[str] | None = None) -> int:
         for f in result.findings
         if f.severity >= floor and not any(fnmatch.fnmatchcase(f.path, p) for p in patterns)
     ]
-    return _report(str(target), result, as_json=args.json)
+    return _report(str(target), result, args.format)
 
 
 def main() -> NoReturn:

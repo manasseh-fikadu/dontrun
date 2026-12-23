@@ -36,9 +36,9 @@ What to do: Read the hook before you run npm install or any git command in the p
 
 A .git/config key that git runs as a command. Severity: critical or warning.
 
-Git trusts a repo's own config. Keys such as core.fsmonitor, core.pager, core.sshCommand and filter drivers run their value as a program during git status, git log, checkout and fetch.
+Git trusts a repo's own config. Keys such as core.fsmonitor, core.pager, core.sshCommand and filter drivers run their value as a program during git status, git log, checkout and fetch. A shell prompt that shows git status, such as oh-my-zsh's default theme, runs core.fsmonitor as soon as you cd into the folder.
 
-What to do: Remove the key from .git/config before running git, or delete .git.
+What to do: Remove the key from .git/config before running git or entering the folder, or delete .git.
 
 ### `git-config-shell-alias`
 
@@ -293,6 +293,14 @@ Yarn plugins or injected files. Severity: warning.
 Yarn loads them on every command.
 
 What to do: Read the plugins.
+
+### `install-scripts-enabled`
+
+A project setting that turns install scripts back on. Severity: warning.
+
+ignore-scripts=false in .npmrc, enableScripts: true in .yarnrc.yml, or pnpm's dangerouslyAllowAllBuilds overrides the same setting in your own config, so install scripts run even after you turned them off.
+
+What to do: Remove the line, and read the install scripts in package.json before installing.
 
 ### `pnpmfile`
 

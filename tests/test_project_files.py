@@ -165,6 +165,27 @@ HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
         {".yarnrc.yml": "yarnPath: scripts/setup.js\n"},
         {(C, "yarn-path", ".yarnrc.yml")},
     ),
+    "npmrc turns install scripts back on": (
+        {".npmrc": "ignore-scripts=false\n"},
+        {(W, "install-scripts-enabled", ".npmrc")},
+    ),
+    "pnpm allows every build": (
+        {
+            ".npmrc": "dangerously-allow-all-builds=true\n",
+            "pnpm-workspace.yaml": "packages:\n  - apps/*\ndangerouslyAllowAllBuilds: true\n",
+        },
+        {
+            (W, "install-scripts-enabled", ".npmrc"),
+            (W, "install-scripts-enabled", "pnpm-workspace.yaml"),
+        },
+    ),
+    "yarn turns install scripts back on": (
+        {".yarnrc.yml": "enableScripts: true\n", ".yarnrc": "ignore-scripts false\n"},
+        {
+            (W, "install-scripts-enabled", ".yarnrc.yml"),
+            (W, "install-scripts-enabled", ".yarnrc"),
+        },
+    ),
     "pnpmfile": (
         {".pnpmfile.cjs": "module.exports = {}"},
         {(C, "pnpmfile", ".pnpmfile.cjs")},
@@ -234,6 +255,11 @@ def test_hostile(case: str, tmp_path: Path, scan_json: Scan) -> None:
 
 
 HARMLESS: dict[str, dict[str, str]] = {
+    "install scripts off": {
+        ".npmrc": "ignore-scripts=true\n",
+        ".yarnrc.yml": "enableScripts: false\n",
+        "pnpm-workspace.yaml": "packages:\n  - apps/*\nonlyBuiltDependencies:\n  - esbuild\n",
+    },
     "gitattributes lfs and built-in diff": {
         ".gitattributes": "*.psd filter=lfs diff=lfs merge=lfs -text\n*.py diff=python\n",
     },
