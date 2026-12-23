@@ -27,8 +27,14 @@ These hold for every change. Breaking one is a security bug (see [SECURITY.md](S
 
 ## Next
 
-- SARIF output for GitHub code scanning.
+- SARIF output for GitHub code scanning ([#7](https://github.com/wubeZ/dontrun/issues/7)).
 - A GitHub Action that scans pull requests for newly added files that run on their own, such as a `postinstall` script, a folder-open task or an agent hook.
+- `dontrun watch`, which scans new zips and project folders in Downloads ([#8](https://github.com/wubeZ/dontrun/issues/8)).
+- `dontrun harden`, which checks git, editor and npm settings that block these attacks ([#9](https://github.com/wubeZ/dontrun/issues/9)).
+- Scanning a repository URL without cloning it ([#10](https://github.com/wubeZ/dontrun/issues/10)).
+- A web page that scans a zip in the browser, with nothing uploaded ([#11](https://github.com/wubeZ/dontrun/issues/11)).
+- A "Scan with dontrun" action in the file manager ([#12](https://github.com/wubeZ/dontrun/issues/12)).
+- A scan before an AI coding agent starts in a project ([#13](https://github.com/wubeZ/dontrun/issues/13)).
 
 Suggestions are welcome as issues. A missed detection with a defanged sample is the most useful kind.
 
