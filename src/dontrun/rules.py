@@ -365,6 +365,31 @@ _RULES: tuple[Rule, ...] = (
         "Installing from a repo, URL or path runs its build code.",
         "Check where it points.",
     ),
+    # ---- shell and containers
+    Rule(
+        "direnv-envrc", "Shell and containers", CW,
+        "An .envrc that runs more than direnv's own setup commands",
+        "direnv runs .envrc as shell code every time you cd into the folder. It asks once with "
+        "`direnv allow`, and after that the file runs with no prompt. Critical when the file "
+        "fetches, decodes or spawns something. A file that only uses direnv commands such as "
+        "`use flake`, `layout python` or `dotenv` and sets plain variables isn't reported.",
+        "Read the file before you run `direnv allow`, or run `direnv deny` in the folder.",
+    ),
+    Rule(
+        "compose-home-mount", "Shell and containers", C,
+        "A compose file that mounts your home folder, credentials or the host's root",
+        "`docker compose up` then gives code in the container your SSH keys, cloud credentials "
+        "and browser data, or the whole disk.",
+        "Remove the volume before you run docker compose.",
+    ),
+    Rule(
+        "compose-host-access", "Shell and containers", W,
+        "A compose service with control over the host",
+        "The Docker socket, `privileged: true` and `pid: host` each let code in the container "
+        "take over the machine that runs it. Tools such as reverse proxies use the socket for "
+        "real, so this is a warning.",
+        "Check that the service needs it. Remove it from anything that only builds or tests.",
+    ),
     # ---- content
     Rule(
         "content-download-exec", "Content", CW,
