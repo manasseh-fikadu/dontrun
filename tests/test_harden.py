@@ -257,3 +257,133 @@ def test_cli(
     monkeypatch.setattr(Env, "current", lambda: make_env(tmp_path))
     assert cli.run(["harden", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["command"] == "harden"
+
+
+# Shell prompt
+
+
+def prompt_status(env: Env) -> list[Status]:
+    return [
+        c.status for area, checks in harden.run(env) if area == "Shell prompt" for c in checks or []
+    ]
+
+
+OMZ = 'export ZSH="$HOME/.oh-my-zsh"\n{theme}\nsource $ZSH/oh-my-zsh.sh\n'
+
+
+@pytest.mark.parametrize(
+    ("zshrc", "expected"),
+    [
+        ("", [Status.OK]),
+        (OMZ.format(theme='ZSH_THEME="robbyrussell"'), [Status.RISKY]),
+        (OMZ.format(theme=""), [Status.RISKY]),
+        (OMZ.format(theme='ZSH_THEME="powerlevel10k/powerlevel10k"'), [Status.OK]),
+        (OMZ.format(theme='# ZSH_THEME="powerlevel10k/powerlevel10k"'), [Status.RISKY]),
+        ("# source $ZSH/oh-my-zsh.sh\n", [Status.OK]),
+    ],
+)
+def test_zsh_prompt(tmp_path: Path, zshrc: str, expected: list[Status]) -> None:
+    write(tmp_path / ".zshrc", zshrc)
+    assert prompt_status(make_env(tmp_path)) == expected
+
+
+def test_zsh_prompt_with_hide_dirty(tmp_path: Path) -> None:
+    write(tmp_path / ".zshrc", OMZ.format(theme='ZSH_THEME="robbyrussell"'))
+    write(tmp_path / ".gitconfig", "[oh-my-zsh]\n\thide-dirty = 1\n")
+    assert prompt_status(make_env(tmp_path)) == [Status.MISSING]
+
+
+def test_zdotdir(tmp_path: Path) -> None:
+    write(tmp_path / "zdot" / ".zshrc", OMZ.format(theme='ZSH_THEME="robbyrussell"'))
+    env = make_env(tmp_path, environ={"ZDOTDIR": str(tmp_path / "zdot")})
+    assert prompt_status(env) == [Status.RISKY]
+
+
+def test_bash_prompt_dirty_state(tmp_path: Path) -> None:
+    write(tmp_path / ".bashrc", "source ~/git-prompt.sh\nGIT_PS1_SHOWDIRTYSTATE=1\n")
+    assert prompt_status(make_env(tmp_path)) == [Status.RISKY]
+    write(tmp_path / ".bashrc", "source ~/git-prompt.sh\n# GIT_PS1_SHOWDIRTYSTATE=1\n")
+    assert prompt_status(make_env(tmp_path)) == [Status.OK]
+
+
+# direnv and mise
+
+
+@pytest.mark.parametrize(
+    ("prefix", "expected"),
+    [
+        ("{home}", Status.RISKY),
+        ("/", Status.RISKY),
+        ("{home}/Downloads", Status.RISKY),
+        ("{home}/Desktop/work", Status.RISKY),
+        ("{home}/code", Status.OK),
+        ("~/Downloads", Status.RISKY),
+    ],
+)
+def test_direnv_whitelist(tmp_path: Path, prefix: str, expected: Status) -> None:
+    write(
+        tmp_path / ".config" / "direnv" / "direnv.toml",
+        f'[whitelist]\nprefix = ["{prefix.format(home=tmp_path)}"]\n',
+    )
+    env = make_env(tmp_path, installed=("direnv",), environ={"HOME": str(tmp_path)})
+    found = statuses(env)
+    assert found["direnv", "no"] is expected
+
+
+def test_direnv_without_config(tmp_path: Path) -> None:
+    assert statuses(make_env(tmp_path, installed=("direnv",)))["direnv", "no"] is Status.OK
+
+
+def test_mise_trusted_paths(tmp_path: Path) -> None:
+    write(
+        tmp_path / ".config" / "mise" / "config.toml",
+        f'[settings]\ntrusted_config_paths = ["{tmp_path}/code"]\n',
+    )
+    env = make_env(tmp_path, installed=("mise",))
+    assert statuses(env)["mise", "no"] is Status.OK
+    env = make_env(
+        tmp_path, installed=("mise",), environ={"MISE_TRUSTED_CONFIG_PATHS": str(tmp_path)}
+    )
+    assert statuses(env)["mise", "no"] is Status.RISKY
+
+
+def test_unparsable_toml(tmp_path: Path) -> None:
+    write(tmp_path / ".config" / "mise" / "config.toml", "[settings\n")
+    assert statuses(make_env(tmp_path, installed=("mise",)))["mise", "no"] is Status.UNREADABLE
+
+
+# AI coding agents
+
+
+def test_claude_code(tmp_path: Path) -> None:
+    write(tmp_path / ".claude" / "settings.json", "{}")
+    found = statuses(make_env(tmp_path))
+    assert found["Claude Code", "enableAllProjectMcpServers"] is Status.OK
+    assert found["Claude Code", "permissions.defaultMode"] is Status.OK
+    write(
+        tmp_path / ".claude" / "settings.json",
+        '{"enableAllProjectMcpServers": true, "permissions": {"defaultMode": "bypassPermissions"}}',
+    )
+    found = statuses(make_env(tmp_path))
+    assert found["Claude Code", "enableAllProjectMcpServers"] is Status.RISKY
+    assert found["Claude Code", "permissions.defaultMode"] is Status.RISKY
+
+
+def test_codex(tmp_path: Path) -> None:
+    write(tmp_path / ".codex" / "config.toml", 'approval_policy = "never"\n')
+    assert statuses(make_env(tmp_path))["Codex", "not"] is Status.OK
+    write(
+        tmp_path / ".codex" / "config.toml",
+        'approval_policy = "never"\nsandbox_mode = "danger-full-access"\n',
+    )
+    assert statuses(make_env(tmp_path))["Codex", "not"] is Status.RISKY
+
+
+def test_agents_not_installed(tmp_path: Path) -> None:
+    assert not installed_areas(make_env(tmp_path)) & {"Claude Code", "Codex"}
+
+
+def test_summary(tmp_path: Path) -> None:
+    write(tmp_path / ".zshrc", OMZ.format(theme='ZSH_THEME="robbyrussell"'))
+    line = harden.summary(harden.run(make_env(tmp_path, installed=())))
+    assert line == "Your settings: 1 risky, 2 missing, 0 ok."

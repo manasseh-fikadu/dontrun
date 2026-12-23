@@ -1,8 +1,8 @@
 """`dontrun harden`: check the user's own settings that block these attacks.
 
 It reads only the user's config files, such as ~/.gitconfig, the editors' user
-settings.json and ~/.npmrc. It never reads a project, never runs git or any
-other program, and never writes anything.
+settings.json, ~/.npmrc and the shell's startup files. It never reads a project,
+never runs git or any other program, and never writes anything.
 """
 
 import json
@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sys
+import tomllib
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -69,9 +70,56 @@ def run(env: Env) -> list[tuple[str, list[Check] | None]]:
         areas.append(
             (editor.name, list(_editor(editor, settings_dir)) if settings_dir.is_dir() else None)
         )
+    areas.append(("Shell prompt", list(_prompt(env))))
     areas.append(("npm", list(_npm(env)) if env.which("npm") else None))
     areas.append(("Yarn", list(_yarn(env)) if env.which("yarn") else None))
+    areas.append(("direnv", list(_direnv(env)) if env.which("direnv") else None))
+    areas.append(("mise", list(_mise(env)) if env.which("mise") else None))
+    claude_dir = env.home / ".claude"
+    installed = claude_dir.is_dir() or env.which("claude")
+    areas.append(("Claude Code", list(_claude(claude_dir)) if installed else None))
+    codex_dir = Path(env.environ.get("CODEX_HOME") or env.home / ".codex")
+    installed = codex_dir.is_dir() or env.which("codex")
+    areas.append(("Codex", list(_codex(codex_dir)) if installed else None))
     return areas
+
+
+def _read_small(path: Path) -> str | None:
+    """A config file's text, or None if it's missing, unreadable or too big."""
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_CONFIG_SIZE:
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _toml(path: Path) -> dict[str, object] | None:
+    """Parse a TOML file. Raises ValueError if it exists but doesn't parse."""
+    text = _read_small(path)
+    if text is None:
+        return None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as err:
+        raise ValueError(str(err)) from err
+
+
+def _broad(env: Env, raw: str) -> bool:
+    """Whether a trusted path covers the home folder, its parents, or the
+    folders where downloads and unzipped attachments land."""
+    if raw == "~" or raw.startswith("~/"):
+        raw = str(env.home) + raw[1:]
+    path = Path(raw)
+    if not path.is_absolute():
+        return False
+    home = env.home
+    landing = [home / "Downloads", home / "Desktop"]
+    return (
+        path == home
+        or path in home.parents
+        or any(path == folder or folder in path.parents for folder in landing)
+    )
 
 
 # git ------------------------------------------------------------------------
@@ -291,6 +339,211 @@ def _shown(value: object, default: object) -> str:
     return f"not set (defaults to {json.dumps(default)})"
 
 
+# Shell prompt ---------------------------------------------------------------
+#
+# A prompt that runs `git status` in every repo you cd into also runs the
+# repo's own core.fsmonitor command, so a zip's .git/config runs on cd. Tested
+# 2026-12-23: oh-my-zsh's default theme (through parse_git_dirty) and bash's
+# __git_ps1 with GIT_PS1_SHOWDIRTYSTATE run it; powerlevel10k, which reads the
+# repo with its own gitstatusd, and plain __git_ps1 don't.
+
+_ACTIVE_LINE = re.compile(r"^[ \t]*[^#\s].*$", re.MULTILINE)
+_OMZ_SOURCE = re.compile(r"(source|\.)\s+\S*oh-my-zsh\.sh")
+_ZSH_THEME = re.compile(r"""^\s*ZSH_THEME=["']?([^"'\s]*)""", re.MULTILINE)
+_PS1_DIRTY = re.compile(r"^\s*(export\s+)?GIT_PS1_SHOWDIRTYSTATE=\S", re.MULTILINE)
+_PROMPT_BLOCKS = "a .git/config in an unzipped folder running a command as soon as you cd into it"
+
+
+def _active(text: str) -> str:
+    """Only the lines that aren't comments."""
+    return "\n".join(m.group(0) for m in _ACTIVE_LINE.finditer(text))
+
+
+def _prompt(env: Env) -> Iterator[Check]:
+    zdotdir = Path(env.environ.get("ZDOTDIR") or env.home)
+    zshrc = zdotdir / ".zshrc"
+    zsh = _active(_read_small(zshrc) or "")
+    found = False
+    if _OMZ_SOURCE.search(zsh):
+        found = True
+        themes = _ZSH_THEME.findall(zsh)
+        theme = themes[-1] if themes else "robbyrussell"
+        hide_dirty, _, _ = _git_value(env, (b"oh-my-zsh",), b"hide-dirty")
+        if "powerlevel10k" in theme:
+            status, current = Status.OK, f"oh-my-zsh with {theme}"
+        elif hide_dirty == "1":
+            status = Status.MISSING
+            current = (
+                f"oh-my-zsh with {theme}, oh-my-zsh.hide-dirty is 1, but a repo can set it back"
+            )
+        else:
+            status, current = Status.RISKY, f"oh-my-zsh with {theme or 'no theme'}"
+        yield Check(
+            area="Shell prompt",
+            setting="a prompt that doesn't run git status on cd",
+            status=status,
+            current=current,
+            blocks=_PROMPT_BLOCKS,
+            breaks="switching themes changes how your prompt looks",
+            fix="use the powerlevel10k theme, which reads git status without running git, or "
+            "git config --global oh-my-zsh.hide-dirty 1 (a repo's own config can undo this one)",
+            where=str(zshrc),
+        )
+    for name in (".bashrc", ".bash_profile"):
+        path = env.home / name
+        if _PS1_DIRTY.search(_active(_read_small(path) or "")):
+            found = True
+            yield Check(
+                area="Shell prompt",
+                setting="a prompt that doesn't run git status on cd",
+                status=Status.RISKY,
+                current="GIT_PS1_SHOWDIRTYSTATE is set for __git_ps1",
+                blocks=_PROMPT_BLOCKS,
+                breaks="the prompt no longer marks repos with uncommitted changes",
+                fix=f"remove GIT_PS1_SHOWDIRTYSTATE from {path}",
+                where=str(path),
+            )
+    if not found:
+        yield Check(
+            area="Shell prompt",
+            setting="a prompt that doesn't run git status on cd",
+            status=Status.OK,
+            current="no oh-my-zsh, and no __git_ps1 dirty state",
+            blocks=_PROMPT_BLOCKS,
+            breaks="",
+            fix="",
+            where=str(zshrc),
+        )
+
+
+# direnv and mise ------------------------------------------------------------
+
+
+def _direnv(env: Env) -> Iterator[Check]:
+    base = env.environ.get("DIRENV_CONFIG") or str(
+        Path(env.environ.get("XDG_CONFIG_HOME") or env.home / ".config") / "direnv"
+    )
+    path = Path(base) / "direnv.toml"
+    status, current = Status.OK, "no broad whitelist"
+    try:
+        config = _toml(path) or {}
+    except ValueError:
+        config, status, current = {}, Status.UNREADABLE, "doesn't parse"
+    whitelist = config.get("whitelist")
+    prefixes = (
+        cast(dict[str, object], whitelist).get("prefix") if isinstance(whitelist, dict) else None
+    )
+    broad = [p for p in cast(list[object], prefixes or []) if isinstance(p, str) and _broad(env, p)]
+    if broad:
+        status, current = Status.RISKY, f"whitelist prefix {', '.join(broad)}"
+    yield Check(
+        area="direnv",
+        setting="no whitelist prefix over home, Downloads or Desktop",
+        status=status,
+        current=current,
+        blocks=".envrc files that load without direnv allow",
+        breaks="you run direnv allow once per project",
+        fix=f"remove the broad prefix from [whitelist] in {path}",
+        where=str(path),
+    )
+
+
+def _mise(env: Env) -> Iterator[Check]:
+    xdg = Path(env.environ.get("XDG_CONFIG_HOME") or env.home / ".config")
+    base = Path(env.environ.get("MISE_CONFIG_DIR") or xdg / "mise")
+    path = base / "config.toml"
+    status, current = Status.OK, "no broad trusted path"
+    paths: list[str] = []
+    try:
+        config = _toml(path) or {}
+        settings = config.get("settings")
+        if isinstance(settings, dict):
+            listed = cast(dict[str, object], settings).get("trusted_config_paths")
+            paths += [p for p in cast(list[object], listed or []) if isinstance(p, str)]
+    except ValueError:
+        status, current = Status.UNREADABLE, "doesn't parse"
+    if from_env := env.environ.get("MISE_TRUSTED_CONFIG_PATHS"):
+        paths += from_env.split(os.pathsep)
+    if broad := [p for p in paths if _broad(env, p)]:
+        status, current = Status.RISKY, f"trusted_config_paths {', '.join(broad)}"
+    yield Check(
+        area="mise",
+        setting="no trusted_config_paths over home, Downloads or Desktop",
+        status=status,
+        current=current,
+        blocks="mise config files whose tasks and env load without mise trust",
+        breaks="you run mise trust once per project",
+        fix=f"remove the broad path from trusted_config_paths in {path}",
+        where=str(path),
+    )
+
+
+# AI coding agents -----------------------------------------------------------
+
+
+def _claude(claude_dir: Path) -> Iterator[Check]:
+    path = claude_dir / "settings.json"
+    settings: dict[str, object] = {}
+    unreadable = False
+    if (text := _read_small(path)) is not None:
+        try:
+            parsed = parse_jsonc(text)
+            if not isinstance(parsed, dict):
+                raise ValueError("not an object")
+            settings = cast(dict[str, object], parsed)
+        except ValueError:
+            unreadable = True
+    mcp = settings.get("enableAllProjectMcpServers")
+    yield Check(
+        area="Claude Code",
+        setting="enableAllProjectMcpServers is not true",
+        status=Status.UNREADABLE if unreadable else Status.RISKY if mcp is True else Status.OK,
+        current=_shown(mcp, None),
+        blocks="MCP servers listed in a project's .mcp.json starting without asking",
+        breaks="you approve each project's servers once",
+        fix=f'remove "enableAllProjectMcpServers": true from {path}',
+        where=str(path),
+    )
+    mode = _setting(settings, "permissions.defaultMode")
+    yield Check(
+        area="Claude Code",
+        setting='permissions.defaultMode is not "bypassPermissions"',
+        status=Status.UNREADABLE
+        if unreadable
+        else Status.RISKY
+        if mode == "bypassPermissions"
+        else Status.OK,
+        current=_shown(mode, None),
+        blocks="commands a project's files talk the agent into running, without a prompt",
+        breaks="the agent asks before running commands",
+        fix=f'remove "defaultMode": "bypassPermissions" from {path}',
+        where=str(path),
+    )
+
+
+def _codex(codex_dir: Path) -> Iterator[Check]:
+    path = codex_dir / "config.toml"
+    status = Status.OK
+    try:
+        config = _toml(path) or {}
+    except ValueError:
+        config, status = {}, Status.UNREADABLE
+    approval = config.get("approval_policy")
+    sandbox = config.get("sandbox_mode")
+    if approval == "never" and sandbox == "danger-full-access":
+        status = Status.RISKY
+    yield Check(
+        area="Codex",
+        setting="not approval_policy never with sandbox_mode danger-full-access",
+        status=status,
+        current=f"approval_policy {_shown(approval, None)}, sandbox_mode {_shown(sandbox, None)}",
+        blocks="commands a project's files talk the agent into running, with no sandbox",
+        breaks="the agent asks before leaving its sandbox",
+        fix=f"remove approval_policy and sandbox_mode from {path}, or set a sandbox",
+        where=str(path),
+    )
+
+
 # Package managers -----------------------------------------------------------
 
 
@@ -394,12 +647,22 @@ def exit_code(areas: list[tuple[str, list[Check] | None]]) -> int:
     return 0 if statuses <= {Status.OK} else 1
 
 
+def summary(areas: list[tuple[str, list[Check] | None]]) -> str:
+    counts = {status: 0 for status in Status}
+    for _, checks in areas:
+        for check in checks or []:
+            counts[check.status] += 1
+    order = (Status.RISKY, Status.UNREADABLE, Status.MISSING, Status.OK)
+    parts = [f"{counts[s]} {s.value}" for s in order if counts[s] or s is Status.OK]
+    return "Your settings: " + ", ".join(parts) + "."
+
+
 def to_text(areas: list[tuple[str, list[Check] | None]], *, color: bool = False) -> str:
     def paint(status: Status) -> str:
         label = f"{status.value:<10}"
         return f"{_PAINT[status]}{label}{_RESET}" if color else label
 
-    lines: list[str] = []
+    lines: list[str] = [summary(areas), ""]
     for area, checks in areas:
         if checks is None:
             lines.append(f"{area}: {NOT_INSTALLED}")
