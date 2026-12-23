@@ -110,10 +110,13 @@ def _broad(env: Env, raw: str) -> bool:
     folders where downloads and unzipped attachments land."""
     if raw == "~" or raw.startswith("~/"):
         raw = str(env.home) + raw[1:]
+    home = env.home
     path = Path(raw)
+    if path.root and not path.drive:
+        # On Windows, "/" means the root of the current drive.
+        path = Path(home.drive) / path
     if not path.is_absolute():
         return False
-    home = env.home
     landing = [home / "Downloads", home / "Desktop"]
     return (
         path == home

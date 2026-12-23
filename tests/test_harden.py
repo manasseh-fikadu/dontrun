@@ -323,7 +323,7 @@ def test_bash_prompt_dirty_state(tmp_path: Path) -> None:
 def test_direnv_whitelist(tmp_path: Path, prefix: str, expected: Status) -> None:
     write(
         tmp_path / ".config" / "direnv" / "direnv.toml",
-        f'[whitelist]\nprefix = ["{prefix.format(home=tmp_path)}"]\n',
+        f"[whitelist]\nprefix = ['{prefix.format(home=tmp_path)}']\n",
     )
     env = make_env(tmp_path, installed=("direnv",), environ={"HOME": str(tmp_path)})
     found = statuses(env)
@@ -337,7 +337,7 @@ def test_direnv_without_config(tmp_path: Path) -> None:
 def test_mise_trusted_paths(tmp_path: Path) -> None:
     write(
         tmp_path / ".config" / "mise" / "config.toml",
-        f'[settings]\ntrusted_config_paths = ["{tmp_path}/code"]\n',
+        f"[settings]\ntrusted_config_paths = ['{tmp_path}/code']\n",
     )
     env = make_env(tmp_path, installed=("mise",))
     assert statuses(env)["mise", "no"] is Status.OK
