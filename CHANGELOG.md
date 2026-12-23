@@ -11,6 +11,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `direnv-envrc`: an `.envrc` that runs more than direnv's own setup commands. Critical when it downloads, decodes, pipes into a shell or opens a raw socket.
 - `compose-home-mount`: a docker compose volume from your home folder, a credential folder such as `~/.ssh` or `~/.aws`, or the host's root.
 - `compose-host-access`: the Docker socket, `privileged: true` or `pid: host` in a compose file.
+- `install-scripts-enabled`: a project `.npmrc`, `.yarnrc.yml`, `.yarnrc` or `pnpm-workspace.yaml` that turns install scripts back on, overriding the same setting in your own config.
 - `dontrun harden`: checks your own git, editor, shell prompt, npm, Yarn, direnv, mise, Claude Code and Codex settings that block these attacks, and shows the fix for each missing one. It reads config files only and changes nothing.
 
 ### Changed

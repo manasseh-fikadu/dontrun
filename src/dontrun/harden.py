@@ -576,7 +576,8 @@ def _npm(env: Env) -> Iterator[Check]:
         setting="ignore-scripts=true",
         status=Status.OK if value == "true" else Status.MISSING,
         current=value or "not set",
-        blocks="preinstall, install and postinstall scripts in a project and its dependencies",
+        blocks="preinstall, install and postinstall scripts in a project and its dependencies. "
+        "A project's own .npmrc can turn them back on; a dontrun scan warns about that",
         breaks="packages that build on install, such as esbuild and sharp, need npm rebuild",
         fix=f"add ignore-scripts=true to {path}",
         where=str(path),
@@ -610,7 +611,8 @@ def _yarn(env: Env) -> Iterator[Check]:
         setting="enableScripts: false (Yarn 2+) or ignore-scripts true (Yarn 1)",
         status=Status.OK if ok else Status.MISSING,
         current=value or "not set",
-        blocks="install scripts in a project and its dependencies",
+        blocks="install scripts in a project and its dependencies. A project's own "
+        ".yarnrc.yml can turn them back on; a dontrun scan warns about that",
         breaks="packages that build on install need yarn rebuild",
         fix=f"add enableScripts: false to {berry}, or ignore-scripts true to {classic}",
         where=where,
