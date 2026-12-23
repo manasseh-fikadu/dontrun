@@ -297,11 +297,17 @@ _RULES: tuple[Rule, ...] = (
         "scan stays offline. Names must match exactly. When an advisory names only some "
         "versions, a lockfile must hold one of them, or package.json must pin one exactly; "
         "a range such as ^1.0.0 isn't reported, because the lockfile decides what npm "
-        "installs. The copy is as old as your dontrun release, so newer malware isn't on it. "
+        "installs. Many listed scoped names are copies of a company's private packages, so a "
+        "scoped package is skipped when the project serves its scope from another registry: "
+        "a .npmrc, .yarnrc or .yarnrc.yml in the project maps the scope to a host other than "
+        "registry.npmjs.org, or the lockfile downloads it from one. npmrc-registry still "
+        "reports that registry. The copy is as old as your dontrun release, so newer malware "
+        "isn't on it. "
         "Advisory data: GitHub Advisory Database, CC-BY-4.0.",
         "Don't install the project's dependencies or run any of its scripts. Look up the "
         "advisory id on github.com/advisories, remove the package, and treat a machine that "
-        "already installed it as compromised.",
+        "already installed it as compromised. If the package is your company's own, map its "
+        "scope to your private registry in the project's .npmrc.",
     ),
     Rule(
         "node-modules-shipped", "JavaScript", W,

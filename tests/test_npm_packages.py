@@ -192,6 +192,120 @@ def test_harmless(case: str, tmp_path: Path, scan_json: Scan) -> None:
     assert code == 0, report["findings"]
 
 
+# @evil/plugin stands in for a dependency-confusion copy of a company's
+# private package: the real one lives on the company's own registry.
+SCOPED = pkg("dependencies", {"@evil/plugin": "0.1.4"})
+
+PRIVATE_SOURCE: dict[str, dict[str, str]] = {
+    ".npmrc maps the scope to a private registry": {
+        ".npmrc": "@evil:registry=https://npm.evil-corp.example/\n",
+        "package.json": SCOPED,
+    },
+    ".npmrc in a parent folder": {
+        ".npmrc": "@evil:registry = https://npm.evil-corp.example/\n",
+        "web/package.json": SCOPED,
+    },
+    ".yarnrc.yml npmScopes": {
+        ".yarnrc.yml": (
+            "nodeLinker: node-modules\n"
+            "npmScopes:\n"
+            "  evil:\n"
+            '    npmRegistryServer: "https://npm.evil-corp.example"\n'
+            "    npmAlwaysAuth: true\n"
+        ),
+        "package.json": SCOPED,
+        "yarn.lock": YARN_BERRY,
+    },
+    ".yarnrc scope registry": {
+        ".yarnrc": '"@evil:registry" "https://npm.evil-corp.example/"\n',
+        "package.json": SCOPED,
+    },
+    "package-lock.json resolved from a private host": {
+        "package.json": SCOPED,
+        "package-lock.json": json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "node_modules/@evil/plugin": {
+                        "version": "0.1.4",
+                        "resolved": "https://npm.evil-corp.example/@evil/plugin/-/plugin-0.1.4.tgz",
+                    }
+                },
+            },
+            indent=2,
+        ),
+    },
+    "yarn.lock resolved from a private host": {
+        "yarn.lock": (
+            '"@evil/plugin@^0.1.0":\n'
+            '  version "0.1.4"\n'
+            '  resolved "https://npm.evil-corp.example/@evil/plugin/-/plugin-0.1.4.tgz"\n'
+        ),
+    },
+    "pnpm-lock.yaml tarball from a private host": {
+        "pnpm-lock.yaml": (
+            "lockfileVersion: '9.0'\n\n"
+            "packages:\n"
+            "  '@evil/plugin@0.1.4':\n"
+            "    resolution: {integrity: sha512-x, "
+            "tarball: https://npm.evil-corp.example/@evil/plugin/-/plugin-0.1.4.tgz}\n"
+        ),
+    },
+}
+
+
+@pytest.mark.parametrize("case", PRIVATE_SOURCE)
+def test_scoped_package_from_a_private_registry_is_skipped(
+    case: str, tmp_path: Path, scan_json: Scan
+) -> None:
+    _, report = scan_json(write_files(tmp_path, PRIVATE_SOURCE[case]))
+
+    assert RULE not in {rule for _, rule, _ in rules(report)}
+
+
+PUBLIC_SOURCE: dict[str, tuple[dict[str, str], str]] = {
+    "no registry config": ({"package.json": SCOPED}, "package.json"),
+    "scope mapped to registry.npmjs.org": (
+        {".npmrc": "@evil:registry=https://registry.npmjs.org/\n", "package.json": SCOPED},
+        "package.json",
+    ),
+    "unscoped package with a private default registry": (
+        {
+            ".npmrc": "registry=https://npm.evil-corp.example/\n",
+            "package.json": pkg("dependencies", {"evil-pkg": "1.0.0"}),
+        },
+        "package.json",
+    ),
+    "private scope config in a sibling folder": (
+        {
+            "web/.npmrc": "@evil:registry=https://npm.evil-corp.example/\n",
+            "api/package.json": SCOPED,
+        },
+        "api/package.json",
+    ),
+    "yarn.lock resolved from the public registry": (
+        {
+            "yarn.lock": (
+                '"@evil/plugin@^0.1.0":\n'
+                '  version "0.1.4"\n'
+                '  resolved "https://registry.yarnpkg.com/@evil/plugin/-/plugin-0.1.4.tgz"\n'
+            )
+        },
+        "yarn.lock",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", PUBLIC_SOURCE)
+def test_package_from_the_public_registry_is_flagged(
+    case: str, tmp_path: Path, scan_json: Scan
+) -> None:
+    files, path = PUBLIC_SOURCE[case]
+    _, report = scan_json(write_files(tmp_path, files))
+
+    assert (C, RULE, path) in rules(report)
+
+
 def test_finding_points_at_the_dependency_line(tmp_path: Path, scan_json: Scan) -> None:
     text = pkg("dependencies", {"zod": "^3.23.0", "evil-pkg": "^1.0.0"})
     _, report = scan_json(write_files(tmp_path, {"package.json": text}))

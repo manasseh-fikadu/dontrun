@@ -9,13 +9,22 @@ Where an advisory names only some versions, a lockfile entry must have one of
 them, and a package.json entry must pin one exactly. A package.json range such
 as `^1.0.0` isn't reported then, because the lockfile decides which version
 npm installs.
+
+Many listed names are dependency-confusion copies of a company's private
+scoped packages. A scoped package is skipped when the project shows it comes
+from another registry: a `.npmrc`, `.yarnrc` or `.yarnrc.yml` in the same
+folder or a parent folder maps its scope to another host, or a lockfile there
+resolves it from another host. Only files inside the project count, never the
+user's own config.
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
+from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from dontrun.checks._common import (
     CACHE_DIRS,
@@ -25,6 +34,7 @@ from dontrun.checks._common import (
     basename,
     find_line,
     is_vendored,
+    parent,
     parse_json,
 )
 from dontrun.finding import Finding, Severity, make_snippet
@@ -32,6 +42,7 @@ from dontrun.tree import FileTree, read_text
 
 _DEP_FIELDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 _NPM_LOCKS = ("package-lock.json", "npm-shrinkwrap.json")
+_PUBLIC_REGISTRIES = frozenset({"registry.npmjs.org", "registry.npmjs.com", "registry.yarnpkg.com"})
 
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")
 _COMPARATOR = re.compile(r"(<=|>=|<|>|=)?\s*(\S+)")
@@ -112,10 +123,19 @@ def in_range(key: VersionKey, spec: str) -> bool:
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    manifests: list[tuple[str, str, list[Dep]]] = []
+    # Folder prefix -> scopes and scoped names that come from another registry.
+    private: dict[str, set[str]] = {}
     for path in tree.entries:
         if is_vendored(path) or any(p in CACHE_DIRS for p in path.split("/")[:-1]):
             continue
         name = basename(path)
+        if name in (".npmrc", ".yarnrc", ".yarnrc.yml"):
+            text = read_text(tree, path)
+            if text is not None:
+                scopes = _yarnrc_yml_scopes(text) if name.endswith(".yml") else _rc_scopes(text)
+                private.setdefault(parent(path), set()).update(f"@{s}/" for s in scopes)
+            continue
         if name == "package.json":
             parse = _package_json
         elif name in _NPM_LOCKS:
@@ -129,13 +149,86 @@ def check(tree: FileTree) -> Iterator[Finding]:
         text = read_text(tree, path)
         if text is None:
             continue
+        deps = list(parse(text))
+        manifests.append((path, text, deps))
+        private.setdefault(parent(path), set()).update(
+            d.name for d in deps if d.name.startswith("@") and _private_host(d.resolved)
+        )
+    for path, text, deps in manifests:
+        skip = _inherited(private, path)
         seen: set[tuple[str, str | None]] = set()
-        for dep, version, line in parse(text):
-            advisory = advisories().get(dep)
-            if advisory is None or (dep, version) in seen or not advisory.covers(version):
+        for dep in deps:
+            advisory = advisories().get(dep.name)
+            if (
+                advisory is None
+                or (dep.name, dep.version) in seen
+                or not advisory.covers(dep.version)
+                or _from_private_registry(dep.name, skip)
+            ):
                 continue
-            seen.add((dep, version))
-            yield _finding(path, text, dep, version, line, advisory)
+            seen.add((dep.name, dep.version))
+            yield _finding(path, text, dep.name, dep.version, dep.line, advisory)
+
+
+def _inherited(private: Mapping[str, set[str]], path: str) -> set[str]:
+    """What config and lockfiles in the folder of `path` and its parents mark as private."""
+    folder = parent(path)
+    out: set[str] = set()
+    for prefix, names in private.items():
+        if folder.startswith(prefix):
+            out |= names
+    return out
+
+
+def _from_private_registry(name: str, private: set[str]) -> bool:
+    """Whether a scoped package comes from a registry other than the public one."""
+    if not name.startswith("@") or "/" not in name:
+        return False
+    return name in private or name.split("/", 1)[0] + "/" in private
+
+
+def _private_host(url: str | None) -> bool:
+    """Whether `url` names a host other than the public npm registry."""
+    if not url:
+        return False
+    try:
+        host = urlsplit(url.strip().strip("\"'")).hostname
+    except ValueError:
+        return False
+    return bool(host) and host not in _PUBLIC_REGISTRIES
+
+
+def _rc_scopes(text: str) -> Iterator[str]:
+    """Scopes that a `.npmrc` (`@s:registry=url`) or a `.yarnrc` (`"@s:registry" url`)
+    maps to another registry."""
+    for line in text.splitlines():
+        match = re.fullmatch(r"\s*[\"']?@([^:\s\"']+):registry[\"']?\s*(?:=|\s)\s*(\S.*?)\s*", line)
+        if match and _private_host(match.group(2)):
+            yield match.group(1).lower()
+
+
+def _yarnrc_yml_scopes(text: str) -> Iterator[str]:
+    """Scopes whose `npmScopes.<scope>.npmRegistryServer` in `.yarnrc.yml` is another host."""
+    in_scopes = False
+    scope_indent = -1
+    scope = ""
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            in_scopes = line.split(":", 1)[0].strip().strip("\"'") == "npmScopes"
+            scope_indent = -1
+            continue
+        if not in_scopes:
+            continue
+        key, _, value = line.strip().partition(":")
+        key = key.strip("\"'")
+        if scope_indent == -1 or indent <= scope_indent:
+            scope_indent = indent
+            scope = key.removeprefix("@").lower()
+        elif key == "npmRegistryServer" and _private_host(value.strip()):
+            yield scope
 
 
 def _finding(
@@ -155,8 +248,13 @@ def _finding(
     )
 
 
-# Each parser yields (package name, version or None, line number or None).
-Dep = tuple[str, str | None, int | None]
+class Dep(NamedTuple):
+    """A dependency as one file names it."""
+
+    name: str
+    version: str | None
+    line: int | None
+    resolved: str | None = None  # where a lockfile says it was downloaded from
 
 
 def _real_name(name: str, spec: str) -> tuple[str, str]:
@@ -183,7 +281,7 @@ def _package_json(text: str) -> Iterator[Dep]:
             if not isinstance(spec, str):
                 continue
             name, spec = _real_name(dep, spec)
-            yield name, _exact(spec), find_line(text, f'"{dep}"')
+            yield Dep(name, _exact(spec), find_line(text, f'"{dep}"'))
 
 
 def _npm_lock(text: str) -> Iterator[Dep]:
@@ -197,7 +295,8 @@ def _npm_lock(text: str) -> Iterator[Dep]:
         if "node_modules/" not in key:
             continue
         name = as_str(entry.get("name")) or key.rsplit("node_modules/", 1)[1]
-        yield name, as_str(entry.get("version")), find_line(text, f'"{key}"')
+        line = find_line(text, f'"{key}"')
+        yield Dep(name, as_str(entry.get("version")), line, as_str(entry.get("resolved")))
     # lockfileVersion 1: nested dependencies.
     yield from _npm_lock_v1(text, as_dict(lock.get("dependencies")), 0)
 
@@ -210,7 +309,7 @@ def _npm_lock_v1(text: str, deps: dict[str, object], depth: int) -> Iterator[Dep
         version = as_str(entry.get("version")) or ""
         real, version = _real_name(name, version)
         line = find_line(text, f'"{name}": {{') or find_line(text, f'"{name}"')
-        yield real, version or None, line
+        yield Dep(real, version or None, line, as_str(entry.get("resolved")))
         yield from _npm_lock_v1(text, as_dict(entry.get("dependencies")), depth + 1)
 
 
@@ -227,41 +326,59 @@ def _descriptor_name(descriptor: str) -> str:
 
 
 def _yarn_lock(text: str) -> Iterator[Dep]:
-    names: list[str] = []
-    header = 0
+    # Each block: the names in its header line, the line number, and its fields.
+    blocks: list[tuple[list[str], int, dict[str, str]]] = []
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if not line[0].isspace():
-            header = number
             names = list(
                 dict.fromkeys(_descriptor_name(d) for d in line.rstrip().rstrip(":").split(","))
             )
+            blocks.append((names, number, {}))
             continue
-        match = re.fullmatch(r"\s+version:?\s+\"?([^\"\s]+)\"?\s*", line)
-        if match and names:
-            for name in names:
-                yield name, match.group(1), header
-            names = []
+        match = re.fullmatch(r"\s+(version|resolved):?\s+\"?([^\"\s]+)\"?\s*", line)
+        if match and blocks:
+            blocks[-1][2].setdefault(match.group(1), match.group(2))
+    for names, header, fields in blocks:
+        version = fields.get("version")
+        if version is None:
+            continue
+        for name in names:
+            yield Dep(name, version, header, fields.get("resolved"))
 
 
 _PNPM_KEY = re.compile(r"\s{2}['\"]?(/?[^'\"\s:]+)['\"]?:\s*")
 
 
+_PNPM_TARBALL = re.compile(r"\btarball:\s*['\"]?([^'\",}\s]+)")
+
+
 def _pnpm_lock(text: str) -> Iterator[Dep]:
     section = ""
+    current: Dep | None = None
     for number, line in enumerate(text.splitlines(), start=1):
         if line and not line[0].isspace():
             section = line.split(":", 1)[0].strip()
+            if current:
+                yield current
+            current = None
             continue
         if section not in ("packages", "snapshots"):
             continue
         match = _PNPM_KEY.fullmatch(line)
-        if match is None:
+        if match is not None:
+            if current:
+                yield current
+            parsed = _pnpm_package(match.group(1))
+            current = Dep(parsed[0], parsed[1], number) if parsed else None
             continue
-        parsed = _pnpm_package(match.group(1))
-        if parsed:
-            yield parsed[0], parsed[1], number
+        # A package from another registry has its tarball URL in `resolution`.
+        tarball = _PNPM_TARBALL.search(line)
+        if tarball and current and current.resolved is None:
+            current = current._replace(resolved=tarball.group(1))
+    if current:
+        yield current
 
 
 def _pnpm_package(key: str) -> tuple[str, str] | None:
