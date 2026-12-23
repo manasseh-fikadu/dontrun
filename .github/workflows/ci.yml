@@ -26,8 +26,6 @@ jobs:
         os: [ubuntu-latest]
         python: ["3.12", "3.13", "3.14"]
         include:
-          - os: macos-15
-            python: "3.12"
           - os: windows-latest
             python: "3.12"
     steps:
@@ -37,6 +35,24 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
+  # GitHub's hosted macOS runners often sit in a queue for capacity and then
+  # give up. This job still runs, but "CI passed" doesn't wait for it.
+  test-macos:
+    name: test (macos-15, 3.12, not required)
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest -q
