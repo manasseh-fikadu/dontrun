@@ -6,6 +6,8 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - `direnv-envrc`: an `.envrc` that runs more than direnv's own setup commands. Critical when it downloads, decodes, pipes into a shell or opens a raw socket.
@@ -47,5 +49,6 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - Not yet tested against a large set of real malicious repos. Detection is
   only as good as the rules in `docs/rules.md`.
 
-[Unreleased]: https://github.com/wubeZ/dontrun/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wubeZ/dontrun/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wubeZ/dontrun/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wubeZ/dontrun/releases/tag/v0.1.0

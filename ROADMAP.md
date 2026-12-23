@@ -20,7 +20,7 @@ These hold for every change. Breaking one is a security bug (see [SECURITY.md](S
 - Content patterns, indicators from known fake job interview campaigns, and fake file types.
 - `dontrun explain`, `dontrun demo`, JSON output with a schema, and filters.
 
-## Unreleased
+## Done in 0.2.0
 
 - `.envrc` files, which direnv runs when you `cd` into the folder.
 - docker compose files that mount the home folder, credentials, the host's root or the Docker socket.
