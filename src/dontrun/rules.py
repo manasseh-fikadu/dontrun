@@ -288,6 +288,22 @@ _RULES: tuple[Rule, ...] = (
         "Read it, or install with `--ignore-pnpmfile`.",
     ),
     Rule(
+        "known-malicious-package", "JavaScript", C,
+        "A dependency the GitHub Advisory Database lists as npm malware",
+        "The project itself can look harmless while a server file or a build config imports "
+        "a package whose only purpose is to run the attacker's code. dontrun checks "
+        "package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock and pnpm-lock.yaml "
+        "against a copy of GitHub's npm malware advisories that ships with dontrun, so the "
+        "scan stays offline. Names must match exactly. When an advisory names only some "
+        "versions, a lockfile must hold one of them, or package.json must pin one exactly; "
+        "a range such as ^1.0.0 isn't reported, because the lockfile decides what npm "
+        "installs. The copy is as old as your dontrun release, so newer malware isn't on it. "
+        "Advisory data: GitHub Advisory Database, CC-BY-4.0.",
+        "Don't install the project's dependencies or run any of its scripts. Look up the "
+        "advisory id on github.com/advisories, remove the package, and treat a machine that "
+        "already installed it as compromised.",
+    ),
+    Rule(
         "node-modules-shipped", "JavaScript", W,
         "Installed packages shipped with the project",
         "dontrun doesn't scan node_modules, and npm start or npm test would run the shipped "
