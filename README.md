@@ -40,6 +40,17 @@ Exit codes are 0 for nothing found, 1 for warnings, 2 for at least one critical 
 
 Critical means code runs without you choosing to run it, or a file has no honest reason to look the way it does. Warning means code runs on a normal action, such as `npm install`, or that dontrun couldn't look.
 
+### Check your own settings
+
+```sh
+dontrun harden
+dontrun harden --json
+```
+
+`dontrun harden` checks the settings on your machine that block these attacks even when you forget to scan: a global `core.hooksPath` and `safe.bareRepository` in git, automatic tasks and Workspace Trust in VS Code, Cursor, Windsurf and VSCodium, and install scripts in npm and Yarn. For each missing setting it shows what the setting blocks, what it breaks, and the command or line that fixes it. It reads your own config files only, without running git, and changes nothing. It exits with 0 when every setting is in place and 1 when something is missing.
+
+Cursor 3.34 runs a project's folder-open tasks with no prompt unless you set `task.allowAutomaticTasks` to `"off"` and turn Workspace Trust on, so `harden` reports both as risky until you do.
+
 ## What it checks
 
 Every rule, with why it matters and how to fix it, is in [docs/rules.md](https://github.com/wubeZ/dontrun/blob/main/docs/rules.md).
