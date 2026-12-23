@@ -19,3 +19,12 @@ Licensed under the Apache License, Version 2.0.
 The list of link and webhook services in src/dontrun/checks/content.py
 comes from its shady-links rule, and several content patterns follow the
 shape of its source code rules.
+
+GitHub Advisory Database
+https://github.com/advisories
+Licensed under the Creative Commons Attribution 4.0 International license
+(CC-BY-4.0), https://creativecommons.org/licenses/by/4.0/.
+src/dontrun/data/malicious_npm.tsv holds the package name, affected
+versions, advisory ids and publish date of each npm malware advisory in the
+database. dontrun merges advisories by package name and leaves out the rest
+of each advisory. scripts/update_malicious_packages.py rebuilds the file.

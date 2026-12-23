@@ -62,7 +62,7 @@ ignore = ["S101"]  # assert is how pytest tests
 "src/dontrun/rules.py" = ["E501"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 exclude = ["tests/fixtures"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
