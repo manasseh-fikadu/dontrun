@@ -74,6 +74,8 @@ def check(tree: FileTree) -> Iterator[Finding]:
             yield from _npmrc(tree, path)
         elif name in (".yarnrc.yml", ".yarnrc"):
             yield from _yarnrc(tree, path)
+        elif name == "pnpm-workspace.yaml":
+            yield from _pnpm_workspace(tree, path)
         elif name in (".pnpmfile.cjs", ".pnpmfile.mjs", "pnpmfile.js"):
             yield Finding(
                 Severity.CRITICAL,
@@ -185,6 +187,8 @@ def _npmrc(tree: FileTree, path: str) -> Iterator[Finding]:
                 number,
                 make_snippet(stripped),
             )
+        elif _reenables_scripts(key, value):
+            yield _scripts_finding(path, number, stripped)
         elif (key == "registry" or key.endswith(":registry")) and not any(
             host in value for host in ("registry.npmjs.org", "registry.yarnpkg.com")
         ):
@@ -218,6 +222,10 @@ def _yarnrc(tree: FileTree, path: str) -> Iterator[Finding]:
                 number,
                 make_snippet(stripped),
             )
+        elif key in ("enableScripts", "ignore-scripts") and _reenables_scripts(
+            key, re.split(r"[:\s]+", stripped, maxsplit=1)[-1]
+        ):
+            yield _scripts_finding(path, number, stripped)
         elif key in ("plugins", "injectEnvironmentFiles"):
             yield Finding(
                 Severity.WARNING,
@@ -227,3 +235,41 @@ def _yarnrc(tree: FileTree, path: str) -> Iterator[Finding]:
                 number,
                 make_snippet(stripped),
             )
+
+
+# Settings a project can use to turn install scripts back on after the user
+# turned them off in their own config. A project's file wins over the user's.
+_SCRIPTS_ON = {
+    "ignore-scripts": "false",  # npm, and Yarn 1's .yarnrc
+    "enablescripts": "true",  # Yarn 2+
+    "dangerously-allow-all-builds": "true",  # pnpm 10, in .npmrc
+    "dangerouslyallowallbuilds": "true",  # pnpm 10, in pnpm-workspace.yaml
+}
+
+
+def _reenables_scripts(key: str, value: str) -> bool:
+    expected = _SCRIPTS_ON.get(key.lower())
+    return expected is not None and value.strip().strip("\"'").lower() == expected
+
+
+def _scripts_finding(path: str, number: int, line: str) -> Finding:
+    return Finding(
+        Severity.WARNING,
+        "install-scripts-enabled",
+        path,
+        "turns install scripts back on for this project, even if you turned them off "
+        "in your own config",
+        number,
+        make_snippet(line),
+    )
+
+
+def _pnpm_workspace(tree: FileTree, path: str) -> Iterator[Finding]:
+    text = read_text(tree, path)
+    if text is None:
+        return
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        key, _, value = stripped.partition(":")
+        if _reenables_scripts(key.strip(), value):
+            yield _scripts_finding(path, number, stripped)

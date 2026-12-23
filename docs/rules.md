@@ -294,6 +294,14 @@ Yarn loads them on every command.
 
 What to do: Read the plugins.
 
+### `install-scripts-enabled`
+
+A project setting that turns install scripts back on. Severity: warning.
+
+ignore-scripts=false in .npmrc, enableScripts: true in .yarnrc.yml, or pnpm's dangerouslyAllowAllBuilds overrides the same setting in your own config, so install scripts run even after you turned them off.
+
+What to do: Remove the line, and read the install scripts in package.json before installing.
+
 ### `pnpmfile`
 
 A .pnpmfile.cjs. Severity: critical.

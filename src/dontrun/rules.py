@@ -274,6 +274,14 @@ _RULES: tuple[Rule, ...] = (
         "Read the plugins.",
     ),
     Rule(
+        "install-scripts-enabled", "JavaScript", W,
+        "A project setting that turns install scripts back on",
+        "ignore-scripts=false in .npmrc, enableScripts: true in .yarnrc.yml, or pnpm's "
+        "dangerouslyAllowAllBuilds overrides the same setting in your own config, so "
+        "install scripts run even after you turned them off.",
+        "Remove the line, and read the install scripts in package.json before installing.",
+    ),
+    Rule(
         "pnpmfile", "JavaScript", C,
         "A .pnpmfile.cjs",
         "pnpm loads it and runs its hooks on every install.",
