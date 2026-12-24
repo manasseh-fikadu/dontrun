@@ -15,6 +15,7 @@ import ipaddress
 import re
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import chain
 
 from dontrun.checks._common import CACHE_DIRS, SUSPICIOUS, basename, is_vendored
 from dontrun.finding import Finding, Severity, make_snippet
@@ -300,7 +301,7 @@ def _check_file(path: str, data: bytes) -> Iterator[Finding]:
     )
     if built:  # bundles and source maps legitimately use eval, atob and long lines
         return
-    found = _patterns(path, text, kind)
+    found = chain(_patterns(path, text, kind), _read_exec(path, text))
     if _is_fixture_data(path):
         found = _soften(found, None, "the file is test fixture data")
     elif _is_bundle(path, len(data), text):
@@ -965,3 +966,72 @@ def _encoded_code(text: str) -> str | None:
     if printable < 0.95 * len(plain) or not _text_has_code(plain):
         return None
     return encoding
+
+
+_READ_FILE = re.compile(r"\breadFile(Sync)?\s*\(")
+# The global eval, not a method such as page.eval in a browser test.
+_RUN_CODE = re.compile(r"(?<![.\w$])eval\s*\(|\bnew\s+Function\s*\(|\bvm\s*\.\s*runIn\w*\s*\(")
+_JS_EXT = frozenset({".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ""})
+# A path that names a font, image, 3D model or media file. Nothing honest
+# reads one of these to run it as code.
+_ASSET_PATH = re.compile(
+    r"""[\w./-]+\.(woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|glb|gltf|obj|fbx|"""
+    r"""mp3|mp4|wav|ogg|webm)(?=['"`])""",
+    re.IGNORECASE,
+)
+
+
+def _read_exec(path: str, text: str) -> Iterator[Finding]:
+    """A JavaScript file that reads a file and runs code with eval, new Function or vm.
+
+    Critical when a read names an asset. Otherwise a warning, and only when
+    the code runs within 10 lines after a read, as in a loader. Test runners
+    and build scripts that read a file and eval something far away stay quiet.
+    Files with no extension count too, since `node file` runs them.
+    """
+    if _ext(path) not in _JS_EXT:
+        return
+    runs = list(_RUN_CODE.finditer(text))
+    reads = list(_READ_FILE.finditer(text)) if runs else []
+    if not reads:
+        return
+    asset = next(
+        (a for m in reads if (a := _ASSET_PATH.search(_call_args(text, m.end()))) is not None),
+        None,
+    )
+    if asset is not None:
+        run = runs[0]
+    else:
+        read_lines = [text.count("\n", 0, m.start()) for m in reads]
+        near = (
+            r
+            for r in runs
+            if any(0 <= text.count("\n", 0, r.start()) - n <= 10 for n in read_lines)
+        )
+        if (run := next(near, None)) is None:
+            return
+    yield _finding(
+        Severity.CRITICAL if asset else Severity.WARNING,
+        "content-read-exec",
+        path,
+        f"reads {asset.group(0)}, a file named like an asset, and runs code with "
+        f"{run.group(0).rstrip('(').strip()}"
+        if asset
+        else f"reads a file and runs code with {run.group(0).rstrip('(').strip()} "
+        "a few lines later",
+        text,
+        run.start(),
+    )
+
+
+def _call_args(text: str, start: int) -> str:
+    """The text of a call's arguments, from just after its "(" to the matching ")"."""
+    depth = 1
+    for i in range(start, min(len(text), start + 500)):
+        if text[i] in "([{":
+            depth += 1
+        elif text[i] in ")]}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i]
+    return text[start : start + 500]

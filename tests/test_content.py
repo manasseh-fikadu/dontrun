@@ -314,7 +314,60 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
         {"assets/icon.svg": PAYLOAD_JS},
         {(C, "fake-file-type", "assets/icon.svg")},
     ),
+    "loader that runs a font file": (
+        {
+            "server/util/conf.js": "const fs = require('node:fs');\n"
+            "const hex = fs.readFileSync(path.join(__dirname, '../webfonts/fa.woff2'), 'utf8');\n"
+            "const src = Buffer.from(hex, 'hex').toString('utf8');\n"
+            "new Function('require', src)(require);\n"
+        },
+        {(C, "content-read-exec", "server/util/conf.js")},
+    ),
+    "loader that runs a model file with vm": (
+        {
+            "scripts/load.mjs": "import { readFile } from 'node:fs/promises';\n"
+            "import vm from 'node:vm';\n"
+            "const code = await readFile(new URL('./models/chess.glb', import.meta.url));\n"
+            "vm.runInThisContext(String(code));\n"
+        },
+        {(C, "content-read-exec", "scripts/load.mjs")},
+    ),
+    "loader that names an asset outside the read call": (
+        {
+            "scripts/shots.js": "const out = 'tmp/page.png';\n"
+            "const src = fs.readFileSync(process.argv[2], 'utf8');\n"
+            "eval(src);\n"
+        },
+        {(W, "content-read-exec", "scripts/shots.js")},
+    ),
+    "loader with no extension that runs a font": (
+        {
+            ".vscode/eslint": "#!/usr/bin/env node\n"
+            "const s = require('fs').readFileSync(\n"
+            "  __dirname + '/../public/fa.ttf',\n"
+            "  'utf8'\n);\n"
+            "eval(s);\n"
+        },
+        {(C, "content-read-exec", ".vscode/eslint")},
+    ),
+    "loader that runs any file it reads": (
+        {
+            "tools/run.js": "const fs = require('fs');\n"
+            "eval(fs.readFileSync(process.argv[2], 'utf8'));\n"
+        },
+        {(W, "content-read-exec", "tools/run.js")},
+    ),
 }
+
+
+def test_read_exec_points_at_the_run_line(tmp_path: Path, scan_json: Scan) -> None:
+    files, _ = HOSTILE["loader that runs a font file"]
+    _, report = scan_json(write_files(tmp_path / "p", files))
+
+    [finding] = report["findings"]
+    assert finding["line"] == 4
+    assert "fa.woff2" in finding["message"]
+    assert "new Function" in finding["message"]
 
 
 @pytest.mark.parametrize("case", HOSTILE)
@@ -427,6 +480,25 @@ HARMLESS: dict[str, dict[str, str | bytes]] = {
     },
     "SVG with a byte order mark and a comment": {
         "assets/b.svg": "\ufeff\n  <!-- icon -->\n<svg></svg>\n"
+    },
+    "browser test that reads a screenshot and calls page.eval": {
+        "bin/gallery.js": "const shot = fs.readFileSync(outDir);\n"
+        "fs.writeFileSync('tmp/page.png', shot);\n"
+        "await page.eval('document.title');\n"
+    },
+    "python test with JavaScript in a string": {
+        "tests/test_browser.py": "data = open('out.png', 'rb').read()\n"
+        'JS = "fs.readFileSync(p); vm.runInNewContext(src)"\n'
+    },
+    "test runner that reads a file and evals far away": {
+        "scripts/runner.js": "const input = fs.readFileSync(file, 'utf8');\n"
+        + "check(input);\n" * 12
+        + "eval(expected);\n"
+    },
+    "reading a file without running it": {
+        "src/build.js": "const fs = require('fs');\n"
+        "const logo = fs.readFileSync('assets/logo.svg', 'utf8');\n"
+        "module.exports = { logo };\n"
     },
 }
 

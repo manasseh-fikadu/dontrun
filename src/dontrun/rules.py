@@ -487,6 +487,16 @@ _RULES: tuple[Rule, ...] = (
         "Decode the string by hand and read it.",
     ),
     Rule(
+        "content-read-exec", "Content", CW,
+        "A file that reads a file and runs code",
+        "Lures keep the payload in a file named like a font, image or 3D model, then a small "
+        "loader reads it with readFileSync and runs it with eval, new Function or vm.runIn. "
+        "Checked in JavaScript and TypeScript files and files with no extension. Critical when "
+        "the read names such an asset. Otherwise a warning, only when the code runs within 10 "
+        "lines after the read.",
+        "Open the file it reads as text and read it.",
+    ),
+    Rule(
         "content-encoded-payload", "Content", CW,
         "A long base64 string that decodes to code",
         "Hiding code in base64 has no honest use in a source file. A URL alone doesn't count as "

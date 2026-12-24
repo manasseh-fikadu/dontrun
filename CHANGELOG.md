@@ -9,6 +9,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `known-malicious-package`: a dependency in package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock or pnpm-lock.yaml that the GitHub Advisory Database lists as npm malware. The list ships with dontrun in `src/dontrun/data/malicious_npm.tsv`, so the scan stays offline, and `scripts/update_malicious_packages.py` rebuilds it. The list fetched on 2026-12-23 has 111,968 package names from 113,515 advisories. Names must match exactly, and where an advisory names only some versions, the version must match too. A scoped package is skipped when the project's `.npmrc`, `.yarnrc` or `.yarnrc.yml` maps its scope to a private registry, or its lockfile downloads it from one, because many listed scoped names are copies of company packages.
+- `content-read-exec`: a JavaScript or TypeScript file, or a file with no extension, that reads a file with `readFile` or `readFileSync` and runs code with `eval`, `new Function` or `vm.runIn*`. Critical when the read names a font, image, 3D model or media file, which lures use to hide the payload the loader runs. Otherwise a warning, and only when the code runs within 10 lines after the read.
 
 ### Changed
 
