@@ -874,17 +874,52 @@ def _fake_type(path: str, data: bytes, ext: str) -> Iterator[Finding]:
     head = data[:4096]
     looks_text = b"\0" not in head
     text = head.decode("utf-8", errors="replace") if looks_text else ""
-    code = looks_text and (
-        _CODE_WORDS.search(text) or _MANGLED.search(text) or SUSPICIOUS.search(text)
-    )
+    code = looks_text and _text_has_code(text)
     if looks_text and not code and len(data) < 64:
         return  # a placeholder such as "x" or "png", too small to hold a payload
+    encoding = None if code or not looks_text else _encoded_code(text)
+    if code:
+        why = "; it's text that looks like code"
+    elif encoding:
+        why = f"; it's {encoding} text that decodes to code"
+    else:
+        why = ""
     yield Finding(
-        Severity.CRITICAL if code else Severity.WARNING,
+        Severity.CRITICAL if why else Severity.WARNING,
         "fake-file-type",
         path,
-        f"is named {ext} but its bytes aren't a {ext[1:]} file"
-        + ("; it's text that looks like code" if code else ""),
+        f"is named {ext} but its bytes aren't a {ext[1:]} file{why}",
         1 if looks_text else None,
         make_snippet(text.splitlines()[0]) if looks_text and text.strip() else None,
     )
+
+
+def _text_has_code(text: str) -> bool:
+    return bool(_CODE_WORDS.search(text) or _MANGLED.search(text) or SUSPICIOUS.search(text))
+
+
+_HEX_TEXT = re.compile(r"[0-9a-fA-F\s]+")
+_BASE64_TEXT = re.compile(r"[A-Za-z0-9+/_\-\s]+={0,2}\s*")
+
+
+def _encoded_code(text: str) -> str | None:
+    """ "hex" or "base64" if the text is only that encoding and decodes to code."""
+    compact = re.sub(r"\s", "", text)
+    if len(compact) < 32:
+        return None
+    if _HEX_TEXT.fullmatch(text):
+        encoding, decoded = "hex", bytes.fromhex(compact[: len(compact) // 2 * 2])
+    elif _BASE64_TEXT.fullmatch(text):
+        body = compact.rstrip("=").replace("-", "+").replace("_", "/")
+        try:
+            decoded = base64.b64decode(body[: len(body) // 4 * 4], validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        encoding = "base64"
+    else:
+        return None
+    plain = decoded.decode("utf-8", errors="replace")
+    printable = sum(c.isprintable() or c in "\n\r\t" for c in plain)
+    if printable < 0.95 * len(plain) or not _text_has_code(plain):
+        return None
+    return encoding

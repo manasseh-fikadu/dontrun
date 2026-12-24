@@ -262,6 +262,26 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
         {"assets/logo.png": "not an image " * 5},
         {(W, "fake-file-type", "assets/logo.png")},
     ),
+    "fake font holding hex-encoded code": (
+        {"webfonts/fa-brands.woff2": PAYLOAD_JS.encode().hex().upper()},
+        {(C, "fake-file-type", "webfonts/fa-brands.woff2")},
+    ),
+    "fake font holding wrapped base64 code": (
+        {"public/fonts/a.ttf": base64.encodebytes(PAYLOAD_JS.encode()).decode()},
+        {(C, "fake-file-type", "public/fonts/a.ttf")},
+    ),
+    "fake image holding base64url code": (
+        {"assets/logo.png": base64.urlsafe_b64encode(PAYLOAD_JS.encode()).decode()},
+        {(C, "fake-file-type", "assets/logo.png")},
+    ),
+    "fake font holding hex-encoded prose": (
+        {"public/fonts/a.woff": ("just some words, nothing to run. " * 4).encode().hex()},
+        {(W, "fake-file-type", "public/fonts/a.woff")},
+    ),
+    "fake font holding hex-encoded binary": (
+        {"public/fonts/a.woff": bytes(range(256)).hex()},
+        {(W, "fake-file-type", "public/fonts/a.woff")},
+    ),
 }
 
 
