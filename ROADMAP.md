@@ -28,6 +28,12 @@ These hold for every change. Breaking one is a security bug (see [SECURITY.md](S
 - A rule for projects that turn install scripts back on.
 - SARIF output for GitHub code scanning.
 
+## Done in 0.3.0
+
+- Known npm malware from the GitHub Advisory Database, checked offline against package files and lockfiles.
+- Payloads hidden in fake fonts, images, 3D models and media files, and the loaders that read and run them.
+- Fewer false alarms on normal projects, for install hooks that a project install doesn't reach, test fixtures, minified bundles, committed virtualenvs and tool config in subfolders.
+
 ## Next
 
 - A GitHub Action that scans pull requests for newly added files that run on their own, such as a `postinstall` script, a folder-open task or an agent hook.

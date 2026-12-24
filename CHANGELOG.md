@@ -6,6 +6,8 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - `known-malicious-package`: a dependency in package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock or pnpm-lock.yaml that the GitHub Advisory Database lists as npm malware. The list ships with dontrun in `src/dontrun/data/malicious_npm.tsv`, so the scan stays offline, and `scripts/update_malicious_packages.py` rebuilds it. The list fetched on 2026-12-24 has 111,976 package names from 113,542 advisories. Names must match exactly, and where an advisory names only some versions, the version must match too. A scoped package is skipped when the project's `.npmrc`, `.yarnrc` or `.yarnrc.yml` maps its scope to a private registry, or its lockfile downloads it from one, because many listed scoped names are copies of company packages.
@@ -81,6 +83,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - Not yet tested against a large set of real malicious repos. Detection is
   only as good as the rules in `docs/rules.md`.
 
-[Unreleased]: https://github.com/wubeZ/dontrun/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wubeZ/dontrun/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/wubeZ/dontrun/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wubeZ/dontrun/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wubeZ/dontrun/releases/tag/v0.1.0
