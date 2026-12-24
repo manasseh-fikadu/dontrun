@@ -484,6 +484,14 @@ Decoding base64 and then running it hides the code from a reader. Critical when 
 
 What to do: Decode the string by hand and read it.
 
+### `content-read-exec`
+
+A file that reads a file and runs code. Severity: critical or warning.
+
+Lures keep the payload in a file named like a font, image or 3D model, then a small loader reads it with readFileSync and runs it with eval, new Function or vm.runIn. Checked in JavaScript and TypeScript files and files with no extension. Critical when the read names such an asset. Otherwise a warning, only when the code runs within 10 lines after the read.
+
+What to do: Open the file it reads as text and read it.
+
 ### `content-encoded-payload`
 
 A long base64 string that decodes to code. Severity: critical or warning.
@@ -558,9 +566,9 @@ What to do: Check what the address serves.
 
 ### `fake-file-type`
 
-A font or image whose bytes don't match its extension. Severity: critical or warning.
+A font, image or other asset whose bytes don't match its extension. Severity: critical or warning.
 
-Lures hide JavaScript in files named like fonts, then load them with eval or require. Critical when the file is text that looks like code.
+Lures hide JavaScript in files named like fonts, images or 3D models, then load them with eval or require. Checked for fonts, images, PDF, glTF models (.glb), WebAssembly, MP3, MP4 and SVG. Critical when the file is text that looks like code, or hex or base64 text that decodes to code. A real image saved under another image extension, such as a JPEG named .png, isn't reported, and neither is a text file under 64 bytes with no code in it.
 
 What to do: Open it as text. A real font or image starts with its format's signature.
 

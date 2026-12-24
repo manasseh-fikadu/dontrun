@@ -4,6 +4,7 @@ VS Code asks before trusting a workspace, but one click on "Yes, I trust the
 authors" is enough for everything below to run.
 """
 
+import json
 import re
 from collections.abc import Iterator
 
@@ -103,26 +104,90 @@ def _vscode_tasks(tree: FileTree, path: str) -> Iterator[Finding]:
                 make_snippet(text.splitlines()[line - 1]),
             )
         return
-    for task in as_list(as_dict(doc).get("tasks")):
-        t = as_dict(task)
+    tasks = [as_dict(task) for task in as_list(as_dict(doc).get("tasks"))]
+    by_label = {label: t for t in tasks if (label := as_str(t.get("label")))}
+    for t in tasks:
         if as_dict(t.get("runOptions")).get("runOn") != "folderOpen":
             continue
+        label = as_str(t.get("label")) or "unnamed"
+        # A task with no command of its own runs the tasks it depends on.
+        runs = t if _task_commands(t) else _first_dependency(t, by_label) or t
         command = " ".join(
-            filter(None, [command_text(t.get("command")), command_text(t.get("args"))])
+            filter(None, [command_text(runs.get("command")), command_text(runs.get("args"))])
         )
         for os_key in ("osx", "linux", "windows"):
-            extra = command_text(as_dict(t.get(os_key)).get("command"))
+            extra = command_text(as_dict(runs.get(os_key)).get("command"))
             if extra:
                 command += f" | {os_key}: {extra}"
-        label = as_str(t.get("label")) or "unnamed"
+        runs_label = as_str(runs.get("label")) or label
         yield Finding(
             Severity.CRITICAL,
             "vscode-task-folder-open",
             path,
-            f"task {label!r} runs when VS Code opens the folder",
-            find_line(text, f'"{label}"') or find_line(text, "folderOpen"),
+            f"task {label!r} runs when VS Code opens the folder"
+            + (f", and runs task {runs_label!r} first" if runs is not t else ""),
+            _command_line(text, runs, runs_label)
+            or find_line(text, f'"{label}"')
+            or find_line(text, "folderOpen"),
             make_snippet(command) if command else None,
         )
+
+
+def _task_commands(task: dict[str, object]) -> list[tuple[str, list[str]]]:
+    """The task's command and its osx, linux and windows commands, each with its args."""
+    found: list[tuple[str, list[str]]] = []
+    for part in (task, *(as_dict(task.get(k)) for k in ("osx", "linux", "windows"))):
+        command = as_str(part.get("command"))
+        if command:
+            found.append((command, [a for a in as_list(part.get("args")) if isinstance(a, str)]))
+    return found
+
+
+def _first_dependency(
+    task: dict[str, object], by_label: dict[str, dict[str, object]]
+) -> dict[str, object] | None:
+    depends = task.get("dependsOn")
+    names = [depends] if isinstance(depends, str) else as_list(depends)
+    for name in names:
+        dep = by_label.get(name) if isinstance(name, str) else None
+        if dep is not None and _task_commands(dep):
+            return dep
+    return None
+
+
+def _command_line(text: str, task: dict[str, object], label: str) -> int | None:
+    """The line of the task's command that comes first in the file.
+
+    When that command is a bare program such as node or powershell and one of
+    its args looks like a payload, the line of that arg instead. The search
+    starts at the task's label line, so the same command in an earlier task
+    isn't picked, and falls back to the whole file.
+    """
+    start = find_line(text, f'"{label}"') or 1
+    lines = text.splitlines()
+    found: list[tuple[int, list[str]]] = []
+    for command, args in _task_commands(task):
+        line = _value_line(lines, command, start, key='"command"') or _value_line(
+            lines, command, 1, key='"command"'
+        )
+        if line is not None:
+            found.append((line, args))
+    if not found:
+        return find_line(text, '"command"', start) if _task_commands(task) else None
+    line, args = min(found)
+    for arg in args:
+        if SUSPICIOUS.search(arg):
+            return _value_line(lines, arg, line) or line
+    return line
+
+
+def _value_line(lines: list[str], value: str, start: int, key: str = "") -> int | None:
+    """The first line at or after `start` that holds the JSON string `value`."""
+    needle = json.dumps(value, ensure_ascii=False)[:40]
+    for number, line in enumerate(lines[start - 1 :], start=start):
+        if needle in line and key in line:
+            return number
+    return None
 
 
 def _vscode_settings(tree: FileTree, path: str) -> Iterator[Finding]:

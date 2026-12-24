@@ -9,6 +9,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `known-malicious-package`: a dependency in package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock or pnpm-lock.yaml that the GitHub Advisory Database lists as npm malware. The list ships with dontrun in `src/dontrun/data/malicious_npm.tsv`, so the scan stays offline, and `scripts/update_malicious_packages.py` rebuilds it. The list fetched on 2026-12-23 has 111,968 package names from 113,515 advisories. Names must match exactly, and where an advisory names only some versions, the version must match too. A scoped package is skipped when the project's `.npmrc`, `.yarnrc` or `.yarnrc.yml` maps its scope to a private registry, or its lockfile downloads it from one, because many listed scoped names are copies of company packages.
+- `content-read-exec`: a JavaScript or TypeScript file, or a file with no extension, that reads a file with `readFile` or `readFileSync` and runs code with `eval`, `new Function` or `vm.runIn*`. Critical when the read names a font, image, 3D model or media file, which lures use to hide the payload the loader runs. Otherwise a warning, and only when the code runs within 10 lines after the read.
 
 ### Changed
 
@@ -32,6 +33,10 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `mcp-server` skips MCP config in a subfolder that holds a `.claude-plugin/` or `.codex-plugin/` bundle, and in test folders. Config at the project root is always reported.
 - `gitattributes-driver` treats `merge=ours` as known, and reports other drivers only when a file in the project defines them, such as a setup script that runs `git config diff.sql.textconv ...`.
 - `npm-install-script` and `npm-remote-dependency` skip warnings in a test-folder package.json that no workspace includes. A script that would be critical at the root still shows, as a warning.
+- `vscode-task-folder-open` now reports the line of the task's command, or of its osx, linux or windows command, instead of its label. When the command is a bare program such as `node` and an arg looks like a payload, it reports that arg's line. A folder-open task that only has `dependsOn` reports the command of the task it runs.
+- `fake-file-type` no longer reports a real image saved under another image extension, such as a JPEG named `.png` or a PNG named `.ico`, or a text file under 64 bytes with no code words. A font file must still hold a font.
+- `fake-file-type` is now critical when a fake font or image holds only hex or base64 text that decodes to code. Before, such a file got a warning, because the encoded text has no code words of its own.
+- `fake-file-type` now also checks `.glb`, `.wasm`, `.mp3`, `.mp4`, `.webp` and `.svg` files. An MP4 must start with a well-formed box, and an SVG must start with a tag after any byte order mark and whitespace. Files under 64 bytes with no code words are skipped whether they hold text or binary.
 
 ## [0.2.0] - 2026-12-23
 

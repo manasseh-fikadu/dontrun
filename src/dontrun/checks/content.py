@@ -15,6 +15,7 @@ import ipaddress
 import re
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import chain
 
 from dontrun.checks._common import CACHE_DIRS, SUSPICIOUS, basename, is_vendored
 from dontrun.finding import Finding, Severity, make_snippet
@@ -156,7 +157,8 @@ _INDICATOR = re.compile(
 )
 _INDICATOR_INFO = {refang(k).lower(): v for k, v in {**DOMAINS, **ADDRESSES, **STRINGS}.items()}
 
-# Leading bytes of real fonts and images. An LFS pointer is checked separately.
+# Leading bytes of real fonts, images and other binary assets. An LFS pointer
+# is checked separately.
 _MAGIC: dict[str, tuple[bytes, ...]] = {
     ".woff": (b"wOFF",),
     ".woff2": (b"wOF2",),
@@ -169,8 +171,49 @@ _MAGIC: dict[str, tuple[bytes, ...]] = {
     ".gif": (b"GIF87a", b"GIF89a"),
     ".ico": (b"\x00\x00\x01\x00", b"\x00\x00\x02\x00"),
     ".bmp": (b"BM",),
+    ".webp": (b"RIFF",),
     ".pdf": (b"%PDF",),
+    ".glb": (b"glTF",),
+    ".wasm": (b"\x00asm",),
+    # An ID3 tag, or the first byte of an MPEG frame header. Text can't start
+    # with 0xFF, so this still catches code named .mp3.
+    ".mp3": (b"ID3", b"\xff"),
 }
+# Signatures past the first bytes: (offset, accepted values).
+_MAGIC_AT: dict[str, tuple[int, tuple[bytes, ...]]] = {".webp": (8, (b"WEBP",))}
+
+
+def _real_type(data: bytes, ext: str) -> bool:
+    """Whether the bytes are a real file of the type the extension names."""
+    if ext == ".svg":
+        # SVG is XML text: after a byte order mark and whitespace it starts
+        # with a tag, an XML declaration or a comment.
+        return data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<")
+    if ext == ".mp4":
+        return _is_mp4(data)
+    if not data.startswith(_MAGIC.get(ext, (b"",))):
+        return False
+    offset, values = _MAGIC_AT.get(ext, (0, (b"",)))
+    return data[offset : offset + 4].startswith(values)
+
+
+def _is_mp4(data: bytes) -> bool:
+    """Whether the bytes start with an MP4 box: a 4-byte size, then a 4-letter type.
+
+    The size can't be more than the file, or it's 0 (to the end) or 1 (a
+    64-bit size follows). Text starts with printable bytes, which make a
+    size of 512 MiB or more, so code named .mp4 fails this.
+    """
+    size = int.from_bytes(data[:4], "big")
+    box = data[4:8]
+    if len(box) < 4 or not all(0x20 <= b < 0x7F for b in box):
+        return False
+    return size in (0, 1) or 8 <= size <= len(data)
+
+
+_TYPED_EXT = frozenset({*_MAGIC, *_MAGIC_AT, ".svg", ".mp4"})
+
+
 _LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 
 
@@ -239,7 +282,7 @@ def _check_file(path: str, data: bytes) -> Iterator[Finding]:
         )
 
     ext = _ext(path)
-    if ext in _MAGIC and data and not data.startswith(_MAGIC[ext]):
+    if ext in _TYPED_EXT and data and not _real_type(data, ext):
         yield from _fake_type(path, data, ext)
         return
 
@@ -258,7 +301,7 @@ def _check_file(path: str, data: bytes) -> Iterator[Finding]:
     )
     if built:  # bundles and source maps legitimately use eval, atob and long lines
         return
-    found = _patterns(path, text, kind)
+    found = chain(_patterns(path, text, kind), _read_exec(path, text))
     if _is_fixture_data(path):
         found = _soften(found, None, "the file is test fixture data")
     elif _is_bundle(path, len(data), text):
@@ -847,21 +890,148 @@ def _is_code(plain: str) -> bool:
     return True
 
 
+# Image formats that browsers and image libraries open whatever the extension.
+_IMAGE_EXT = frozenset({".png", ".jpg", ".jpeg", ".gif", ".ico", ".bmp", ".webp"})
+
+
+def _is_image(data: bytes) -> bool:
+    """Whether the bytes start like a PNG, JPEG, GIF, ICO, BMP or WebP image."""
+    if data.startswith((b"\x89PNG", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
+        return True
+    if data.startswith((b"\x00\x00\x01\x00", b"\x00\x00\x02\x00")):
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    # "BM" alone could start a line of code, so also need the four reserved
+    # header bytes, which are zero in real BMP files and can't be in source text.
+    return data[:2] == b"BM" and data[6:10] == b"\x00" * 4
+
+
 def _fake_type(path: str, data: bytes, ext: str) -> Iterator[Finding]:
     if data.startswith(_LFS_POINTER):
         return  # a Git LFS pointer, fetched later by git lfs
+    if ext in _IMAGE_EXT and _is_image(data):
+        # A JPEG named .png or a PNG named .ico is a real image either way.
+        # Fonts stay strict: a font loader doesn't accept another format.
+        return
+    if len(data) < 64 and not _text_has_code(data.decode("utf-8", errors="replace")):
+        return  # a placeholder such as "x" or "png", too small to hold a payload
     head = data[:4096]
     looks_text = b"\0" not in head
     text = head.decode("utf-8", errors="replace") if looks_text else ""
-    code = looks_text and (
-        _CODE_WORDS.search(text) or _MANGLED.search(text) or SUSPICIOUS.search(text)
-    )
+    code = looks_text and _text_has_code(text)
+    encoding = None if code or not looks_text else _encoded_code(text)
+    if code:
+        why = "; it's text that looks like code"
+    elif encoding:
+        why = f"; it's {encoding} text that decodes to code"
+    else:
+        why = ""
     yield Finding(
-        Severity.CRITICAL if code else Severity.WARNING,
+        Severity.CRITICAL if why else Severity.WARNING,
         "fake-file-type",
         path,
-        f"is named {ext} but its bytes aren't a {ext[1:]} file"
-        + ("; it's text that looks like code" if code else ""),
+        f"is named {ext} but its bytes aren't a {ext[1:]} file{why}",
         1 if looks_text else None,
         make_snippet(text.splitlines()[0]) if looks_text and text.strip() else None,
     )
+
+
+def _text_has_code(text: str) -> bool:
+    return bool(_CODE_WORDS.search(text) or _MANGLED.search(text) or SUSPICIOUS.search(text))
+
+
+_HEX_TEXT = re.compile(r"[0-9a-fA-F\s]+")
+_BASE64_TEXT = re.compile(r"[A-Za-z0-9+/_\-\s]+={0,2}\s*")
+
+
+def _encoded_code(text: str) -> str | None:
+    """ "hex" or "base64" if the text is only that encoding and decodes to code."""
+    compact = re.sub(r"\s", "", text)
+    if len(compact) < 32:
+        return None
+    if _HEX_TEXT.fullmatch(text):
+        encoding, decoded = "hex", bytes.fromhex(compact[: len(compact) // 2 * 2])
+    elif _BASE64_TEXT.fullmatch(text):
+        body = compact.rstrip("=").replace("-", "+").replace("_", "/")
+        try:
+            decoded = base64.b64decode(body[: len(body) // 4 * 4], validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        encoding = "base64"
+    else:
+        return None
+    plain = decoded.decode("utf-8", errors="replace")
+    printable = sum(c.isprintable() or c in "\n\r\t" for c in plain)
+    if printable < 0.95 * len(plain) or not _text_has_code(plain):
+        return None
+    return encoding
+
+
+_READ_FILE = re.compile(r"\breadFile(Sync)?\s*\(")
+# The global eval, not a method such as page.eval in a browser test.
+_RUN_CODE = re.compile(r"(?<![.\w$])eval\s*\(|\bnew\s+Function\s*\(|\bvm\s*\.\s*runIn\w*\s*\(")
+_JS_EXT = frozenset({".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ""})
+# A path that names a font, image, 3D model or media file. Nothing honest
+# reads one of these to run it as code.
+_ASSET_PATH = re.compile(
+    r"""[\w./-]+\.(woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|glb|gltf|obj|fbx|"""
+    r"""mp3|mp4|wav|ogg|webm)(?=['"`])""",
+    re.IGNORECASE,
+)
+
+
+def _read_exec(path: str, text: str) -> Iterator[Finding]:
+    """A JavaScript file that reads a file and runs code with eval, new Function or vm.
+
+    Critical when a read names an asset. Otherwise a warning, and only when
+    the code runs within 10 lines after a read, as in a loader. Test runners
+    and build scripts that read a file and eval something far away stay quiet.
+    Files with no extension count too, since `node file` runs them.
+    """
+    if _ext(path) not in _JS_EXT:
+        return
+    runs = list(_RUN_CODE.finditer(text))
+    reads = list(_READ_FILE.finditer(text)) if runs else []
+    if not reads:
+        return
+    asset = next(
+        (a for m in reads if (a := _ASSET_PATH.search(_call_args(text, m.end()))) is not None),
+        None,
+    )
+    if asset is not None:
+        run = runs[0]
+    else:
+        read_lines = [text.count("\n", 0, m.start()) for m in reads]
+        near = (
+            r
+            for r in runs
+            if any(0 <= text.count("\n", 0, r.start()) - n <= 10 for n in read_lines)
+        )
+        if (run := next(near, None)) is None:
+            return
+    yield _finding(
+        Severity.CRITICAL if asset else Severity.WARNING,
+        "content-read-exec",
+        path,
+        f"reads {asset.group(0)}, a file named like an asset, and runs code with "
+        f"{run.group(0).rstrip('(').strip()}"
+        if asset
+        else f"reads a file and runs code with {run.group(0).rstrip('(').strip()} "
+        "a few lines later",
+        text,
+        run.start(),
+    )
+
+
+def _call_args(text: str, start: int) -> str:
+    """The text of a call's arguments, from just after its "(" to the matching ")"."""
+    depth = 1
+    for i in range(start, min(len(text), start + 500)):
+        if text[i] in "([{":
+            depth += 1
+        elif text[i] in ")]}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i]
+    return text[start : start + 500]

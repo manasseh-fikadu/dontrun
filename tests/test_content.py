@@ -25,6 +25,8 @@ PAYLOAD_JS = (
 )
 B64_PAYLOAD = base64.b64encode(PAYLOAD_JS.encode()).decode()
 BIDI = chr(0x202E)
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
+JPEG = b"\xff\xd8\xff\xe1\0\x18Exif\0\0" + b"\0" * 64
 
 
 def b64(text: str) -> str:
@@ -244,7 +246,128 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
         {"assets/logo.png": b"\x7fELF\x02\x01\x01\0" + b"\0" * 64},
         {(W, "fake-file-type", "assets/logo.png")},
     ),
+    "image saved as a font": (
+        {"public/fonts/a.woff2": JPEG},
+        {(W, "fake-file-type", "public/fonts/a.woff2")},
+    ),
+    "code that starts with BM named as an image": (
+        {"assets/logo.png": "BM=1;" + PAYLOAD_JS},
+        {(C, "fake-file-type", "assets/logo.png")},
+    ),
+    "tiny fake font with a code word": (
+        {"public/fonts/a.woff2": "eval(atob(x))"},
+        {(C, "fake-file-type", "public/fonts/a.woff2")},
+    ),
+    "text image of 64 bytes or more": (
+        {"assets/logo.png": "not an image " * 5},
+        {(W, "fake-file-type", "assets/logo.png")},
+    ),
+    "fake font holding hex-encoded code": (
+        {"webfonts/fa-brands.woff2": PAYLOAD_JS.encode().hex().upper()},
+        {(C, "fake-file-type", "webfonts/fa-brands.woff2")},
+    ),
+    "fake font holding wrapped base64 code": (
+        {"public/fonts/a.ttf": base64.encodebytes(PAYLOAD_JS.encode()).decode()},
+        {(C, "fake-file-type", "public/fonts/a.ttf")},
+    ),
+    "fake image holding base64url code": (
+        {"assets/logo.png": base64.urlsafe_b64encode(PAYLOAD_JS.encode()).decode()},
+        {(C, "fake-file-type", "assets/logo.png")},
+    ),
+    "fake font holding hex-encoded prose": (
+        {"public/fonts/a.woff": ("just some words, nothing to run. " * 4).encode().hex()},
+        {(W, "fake-file-type", "public/fonts/a.woff")},
+    ),
+    "fake font holding hex-encoded binary": (
+        {"public/fonts/a.woff": bytes(range(256)).hex()},
+        {(W, "fake-file-type", "public/fonts/a.woff")},
+    ),
+    "fake model holding code": (
+        {"public/models/chess-row.glb": PAYLOAD_JS},
+        {(C, "fake-file-type", "public/models/chess-row.glb")},
+    ),
+    "fake WebAssembly holding code": (
+        {"public/app.wasm": PAYLOAD_JS},
+        {(C, "fake-file-type", "public/app.wasm")},
+    ),
+    "fake MP3 holding code": (
+        {"assets/intro.mp3": PAYLOAD_JS},
+        {(C, "fake-file-type", "assets/intro.mp3")},
+    ),
+    "fake MP4 holding code": (
+        {"assets/intro.mp4": PAYLOAD_JS},
+        {(C, "fake-file-type", "assets/intro.mp4")},
+    ),
+    "fake WebP holding code": (
+        {"assets/hero.webp": PAYLOAD_JS},
+        {(C, "fake-file-type", "assets/hero.webp")},
+    ),
+    "MP4 box size past the end of the file": (
+        {"assets/intro.mp4": b"\0\x10\0\0ftyp" + b"\0" * 64},
+        {(W, "fake-file-type", "assets/intro.mp4")},
+    ),
+    "RIFF file that isn't WebP": (
+        {"assets/hero.webp": b"RIFF\x24\0\0\0WAVEfmt " + b"\0" * 64},
+        {(W, "fake-file-type", "assets/hero.webp")},
+    ),
+    "fake SVG holding code": (
+        {"assets/icon.svg": PAYLOAD_JS},
+        {(C, "fake-file-type", "assets/icon.svg")},
+    ),
+    "loader that runs a font file": (
+        {
+            "server/util/conf.js": "const fs = require('node:fs');\n"
+            "const hex = fs.readFileSync(path.join(__dirname, '../webfonts/fa.woff2'), 'utf8');\n"
+            "const src = Buffer.from(hex, 'hex').toString('utf8');\n"
+            "new Function('require', src)(require);\n"
+        },
+        {(C, "content-read-exec", "server/util/conf.js")},
+    ),
+    "loader that runs a model file with vm": (
+        {
+            "scripts/load.mjs": "import { readFile } from 'node:fs/promises';\n"
+            "import vm from 'node:vm';\n"
+            "const code = await readFile(new URL('./models/chess.glb', import.meta.url));\n"
+            "vm.runInThisContext(String(code));\n"
+        },
+        {(C, "content-read-exec", "scripts/load.mjs")},
+    ),
+    "loader that names an asset outside the read call": (
+        {
+            "scripts/shots.js": "const out = 'tmp/page.png';\n"
+            "const src = fs.readFileSync(process.argv[2], 'utf8');\n"
+            "eval(src);\n"
+        },
+        {(W, "content-read-exec", "scripts/shots.js")},
+    ),
+    "loader with no extension that runs a font": (
+        {
+            ".vscode/eslint": "#!/usr/bin/env node\n"
+            "const s = require('fs').readFileSync(\n"
+            "  __dirname + '/../public/fa.ttf',\n"
+            "  'utf8'\n);\n"
+            "eval(s);\n"
+        },
+        {(C, "content-read-exec", ".vscode/eslint")},
+    ),
+    "loader that runs any file it reads": (
+        {
+            "tools/run.js": "const fs = require('fs');\n"
+            "eval(fs.readFileSync(process.argv[2], 'utf8'));\n"
+        },
+        {(W, "content-read-exec", "tools/run.js")},
+    ),
 }
+
+
+def test_read_exec_points_at_the_run_line(tmp_path: Path, scan_json: Scan) -> None:
+    files, _ = HOSTILE["loader that runs a font file"]
+    _, report = scan_json(write_files(tmp_path / "p", files))
+
+    [finding] = report["findings"]
+    assert finding["line"] == 4
+    assert "fa.woff2" in finding["message"]
+    assert "new Function" in finding["message"]
 
 
 @pytest.mark.parametrize("case", HOSTILE)
@@ -265,7 +388,7 @@ def test_hostile(case: str, tmp_path: Path, scan_json: Scan) -> None:
     assert code == (2 if any(s == C for s, _, _ in expected) else 1)
 
 
-HARMLESS: dict[str, dict[str, str]] = {
+HARMLESS: dict[str, dict[str, str | bytes]] = {
     "installer in a README": {"README.md": "curl -fsSL https://example.com/i.sh | sh\n"},
     "indicator in a write-up": {"docs/incident.md": f"The lure used {BAD_DOMAIN}.\n"},
     "eval in a minified bundle": {"dist/app.min.js": "eval(atob(x));" + "a" * 3000},
@@ -331,6 +454,52 @@ HARMLESS: dict[str, dict[str, str]] = {
         "assets/hero.png": "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 10\n",
     },
     "real woff2 header": {"public/fonts/a.woff2": "wOF2" + "x" * 20},
+    "JPEG saved as .png": {"archive/group.png": JPEG},
+    "PNG saved as .ico": {"public/favicon.ico": PNG},
+    "GIF saved as .ico": {"public/favicon.ico": b"GIF89a" + b"\0" * 64},
+    "BMP saved as .png": {
+        "img/a.png": b"BM" + b"\x36\x10\0\0" + b"\0" * 4 + b"\x36\0\0\0" + b"\0" * 64
+    },
+    "WebP saved as .png": {"img/wide.png": b"RIFF\x24\0\0\0WEBPVP8 " + b"\0" * 64},
+    "PNG saved as .jpg": {"img/sponsor.jpg": PNG},
+    "tiny placeholder named as an image": {"tests/loader/a.png": "png"},
+    "tiny placeholder named as a font": {"tests/loader/a.woff2": "x\n"},
+    "glTF model": {"public/models/chess.glb": b"glTF\x02\0\0\0" + b"\0" * 64},
+    "WebAssembly module": {"public/app.wasm": b"\0asm\x01\0\0\0" + b"\0" * 64},
+    "MP3 with an ID3 tag": {"assets/a.mp3": b"ID3\x04\0\0" + b"\0" * 64},
+    "MP3 without a tag": {"assets/b.mp3": b"\xff\xfb\x90\x64" + b"\0" * 64},
+    "MP4 video": {"assets/intro.mp4": b"\0\0\0\x20ftypisom" + b"\0" * 64},
+    "MP4 fragment that starts with another box": {
+        "testdata/thmb.mp4": b"\0\0\0\x50thmb" + b"\0" * 72
+    },
+    "tiny binary placeholder": {"tests/loader/test.svg": b"a\0b\x80c\xffd"},
+    "WebP image": {"assets/hero.webp": b"RIFF\x24\0\0\0WEBPVP8 " + b"\0" * 64},
+    "PNG saved as .webp": {"assets/hero.webp": PNG},
+    "SVG with an XML declaration": {
+        "assets/a.svg": '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>\n'
+    },
+    "SVG with a byte order mark and a comment": {
+        "assets/b.svg": "\ufeff\n  <!-- icon -->\n<svg></svg>\n"
+    },
+    "browser test that reads a screenshot and calls page.eval": {
+        "bin/gallery.js": "const shot = fs.readFileSync(outDir);\n"
+        "fs.writeFileSync('tmp/page.png', shot);\n"
+        "await page.eval('document.title');\n"
+    },
+    "python test with JavaScript in a string": {
+        "tests/test_browser.py": "data = open('out.png', 'rb').read()\n"
+        'JS = "fs.readFileSync(p); vm.runInNewContext(src)"\n'
+    },
+    "test runner that reads a file and evals far away": {
+        "scripts/runner.js": "const input = fs.readFileSync(file, 'utf8');\n"
+        + "check(input);\n" * 12
+        + "eval(expected);\n"
+    },
+    "reading a file without running it": {
+        "src/build.js": "const fs = require('fs');\n"
+        "const logo = fs.readFileSync('assets/logo.svg', 'utf8');\n"
+        "module.exports = { logo };\n"
+    },
 }
 
 
