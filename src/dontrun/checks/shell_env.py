@@ -6,8 +6,10 @@ covers the short (`- ~/.ssh:/root/.ssh`) and long (`source: ~`) volume forms.
 
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 
-from dontrun.checks._common import RAW_IP_URL, basename, is_vendored
+from dontrun.checks._common import RAW_IP_URL, basename, is_vendored, parent
+from dontrun.checks._reach import project_roots, root_of
 from dontrun.finding import Finding, Severity, make_snippet
 from dontrun.tree import EntryKind, FileTree, read_text
 
@@ -24,7 +26,7 @@ _DIRENV_SAFE = re.compile(
     r"|(export\s+)?[A-Za-z_]\w*=" + _PLAIN + r"\s*"
     # Env managers installed on your PATH, not shipped in the project.
     r"|eval\s+\"\$\((devbox|lorri|nix|mise|asdf|pyenv|rbenv|nodenv|goenv|conda|flox|fnm|"
-    r"direnv|pixi|rye|uv)\s[^\"`;|&$()<>]*\)\"\s*"
+    r"direnv|devenv|pixi|rye|uv)\s[^\"`;|&$()<>]*\)\"\s*"
 )
 # Fetching, decoding or a raw socket. Plain `eval "$(tool ...)"` is how devbox,
 # lorri and others hook into direnv, so eval alone isn't enough.
@@ -145,6 +147,9 @@ def _compose(path: str, text: str) -> Iterator[Finding]:
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    roots = project_roots(tree)
+    # Warnings for .envrc files below a project root, merged per project below.
+    nested: dict[str, list[Finding]] = {}
     for path, entry in tree.entries.items():
         if entry.kind is not EntryKind.FILE or is_vendored(path) or "/.git/" in "/" + path:
             continue
@@ -156,5 +161,30 @@ def check(tree: FileTree) -> Iterator[Finding]:
         else:
             continue
         text = read_text(tree, path)
-        if text is not None:
-            yield from scan(path, text)
+        if text is None:
+            continue
+        for finding in scan(path, text):
+            root = root_of(roots, path)
+            if scan is _envrc and finding.severity is Severity.WARNING and parent(path) != root:
+                nested.setdefault(root, []).append(finding)
+            else:
+                yield finding
+    yield from _merge_envrc(nested)
+
+
+def _merge_envrc(nested: dict[str, list[Finding]]) -> Iterator[Finding]:
+    """One warning per project for .envrc files in subfolders.
+
+    Examples and templates often hold several, and direnv runs each one only
+    after `direnv allow` in that folder.
+    """
+    for findings in nested.values():
+        findings.sort(key=lambda f: f.path)
+        first = findings[0]
+        if len(findings) > 1:
+            first = replace(
+                first,
+                message=f"{first.message}. The project has {len(findings)} .envrc files in "
+                "subfolders that do more than direnv's own setup, this one first",
+            )
+        yield first

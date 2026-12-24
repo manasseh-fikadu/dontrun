@@ -27,6 +27,10 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - Install hooks that a project install doesn't reach are warnings, not critical: `npm-install-script` in a package.json outside the root, its workspace globs (npm, yarn and pnpm) and its `file:` and `link:` dependencies, and `setup-py`, `hatch-build-hook`, `pdm-build-hook`, `poetry-build-script` and `pyproject-local-backend` outside the project root. Files under a `backend`, `frontend`, `server`, `client`, `api`, `web` or `app` folder stay critical, because fake assessments tell the candidate to install there. A zip's wrapper folder and the folder of a nested `.git` count as project roots.
 - `setup-py`: a `cmdclass` made only of known builders, such as torch's `BuildExtension` or setuptools' `build_ext`, is a warning. `import subprocess` alone no longer makes a `setup.py` or `conftest.py` critical; a `subprocess` call still does.
 - `node-modules-shipped` is reported once per project, at the first `node_modules` folder, with the number of folders. It was one finding per folder, which meant hundreds for projects whose test fixtures hold `node_modules` folders.
+- `direnv-envrc` accepts `eval "$(devenv direnvrc)"`, and merges warnings for `.envrc` files in subfolders into one per project.
+- `mcp-server` skips MCP config in a subfolder that holds a `.claude-plugin/` or `.codex-plugin/` bundle, and in test folders. Config at the project root is always reported.
+- `gitattributes-driver` treats `merge=ours` as known, and reports other drivers only when a file in the project defines them, such as a setup script that runs `git config diff.sql.textconv ...`.
+- `npm-install-script` and `npm-remote-dependency` skip warnings in a test-folder package.json that no workspace includes. A script that would be critical at the root still shows, as a warning.
 
 ## [0.2.0] - 2026-12-23
 

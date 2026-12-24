@@ -18,7 +18,10 @@ NSPKG_PTH = "import sys, types, os;m = __import__('importlib.util');p = os.path.
 HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     # git
     "gitattributes custom filter": (
-        {".gitattributes": "*.py filter=prep\n*.bin filter=lfs diff=lfs merge=lfs -text\n"},
+        {
+            ".gitattributes": "*.py filter=prep\n*.bin filter=lfs diff=lfs merge=lfs -text\n",
+            "setup.sh": "git config filter.prep.clean ./tools/prep\n",
+        },
         {(W, "gitattributes-driver", ".gitattributes")},
     ),
     "gitmodules path into .git": (

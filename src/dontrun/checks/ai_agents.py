@@ -14,9 +14,11 @@ from dontrun.checks._common import (
     as_str,
     command_text,
     find_line,
+    is_test_path,
     is_vendored,
     parse_json,
 )
+from dontrun.checks._reach import project_roots, root_of
 from dontrun.finding import Finding, Severity, make_snippet
 from dontrun.tree import FileTree, read_text
 
@@ -50,6 +52,7 @@ _HOOK_FILES = {
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    roots = project_roots(tree)
     for path in tree.entries:
         if is_vendored(path):
             continue
@@ -57,11 +60,30 @@ def check(tree: FileTree) -> Iterator[Finding]:
         if anchored.endswith(tuple("/" + s for s in _CLAUDE_SETTINGS)):
             yield from _claude_settings(tree, path)
         for suffix, (agent, key) in _MCP_FILES.items():
-            if anchored.endswith("/" + suffix):
+            if anchored.endswith("/" + suffix) and not _bundled_mcp(tree, roots, path, suffix):
                 yield from _mcp(tree, path, agent, key)
         for suffix, agent in _HOOK_FILES.items():
             if anchored.endswith("/" + suffix):
                 yield from _generic_hooks(tree, path, agent)
+
+
+_PLUGIN_DIRS = (".claude-plugin/", ".codex-plugin/")
+
+
+def _bundled_mcp(tree: FileTree, roots: frozenset[str], path: str, suffix: str) -> bool:
+    """True for MCP config in a subfolder that holds a plugin bundle or tests.
+
+    An agent loads these only when someone installs the plugin or starts the
+    agent inside that folder. The file at a project root always counts, so
+    adding a plugin folder or a test folder name can't hide the root config.
+    """
+    folder = path[: -len(suffix)]
+    root = root_of(roots, path)
+    if folder == root:
+        return False
+    if is_test_path(path[len(root) :]):
+        return True
+    return any(p.startswith(folder + d) for p in tree.entries for d in _PLUGIN_DIRS)
 
 
 def _load(tree: FileTree, path: str) -> tuple[str, dict[str, object]] | None:

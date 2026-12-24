@@ -76,7 +76,7 @@ What to do: Read the line.
 
 A .gitattributes line that assigns files to a custom driver. Severity: warning.
 
-Filter, diff and merge drivers are commands. Git runs one on checkout, diff or merge if any config defines it.
+Filter, diff and merge drivers are commands. Git runs one on checkout, diff or merge if any config defines it. Reported only when a file in the project, such as a setup script or a shipped .git/config, defines the driver. lfs, the built-in diff drivers and merge=ours aren't reported.
 
 What to do: Check that no config defines the driver, or remove the line.
 
@@ -232,7 +232,7 @@ What to do: Check where the plugins come from, or remove the setting.
 
 A local MCP server in project config. Severity: warning.
 
-An agent starts it as a program once you approve it, and on every session after that.
+An agent starts it as a program once you approve it, and on every session after that. Config in a subfolder that holds a .claude-plugin or .codex-plugin bundle, or in a test folder, isn't reported, since agents load it only from that folder.
 
 What to do: Read the command before you approve the server.
 
@@ -250,7 +250,7 @@ What to do: Delete the hook before starting the agent there.
 
 A script npm runs on npm install. Severity: critical or warning.
 
-preinstall, install and postinstall run as soon as you install dependencies, and are the most common npm malware trick. prepare usually just builds the package, so it's a warning unless it looks suspicious. A package.json that an install at the project root doesn't run (not the root, a workspace, a file: dependency or a folder such as backend or client) is a warning.
+preinstall, install and postinstall run as soon as you install dependencies, and are the most common npm malware trick. prepare usually just builds the package, so it's a warning unless it looks suspicious. A package.json that an install at the project root doesn't run (not the root, a workspace, a file: dependency or a folder such as backend or client) is a warning. In such a file under a test folder, only scripts that would be critical at the root show.
 
 What to do: Install with `npm install --ignore-scripts`, or read the script first.
 
@@ -258,7 +258,7 @@ What to do: Install with `npm install --ignore-scripts`, or read the script firs
 
 A dependency from a git repo or URL. Severity: warning.
 
-It skips the registry, and npm runs its install scripts.
+It skips the registry, and npm runs its install scripts. Not reported in a test folder that no workspace includes.
 
 What to do: Check where it points.
 
@@ -438,7 +438,7 @@ What to do: Check where it points.
 
 An .envrc that runs more than direnv's own setup commands. Severity: critical or warning.
 
-direnv runs .envrc as shell code every time you cd into the folder. It asks once with `direnv allow`, and after that the file runs with no prompt. Critical when the file fetches, decodes or spawns something. A file that only uses direnv commands such as `use flake`, `layout python` or `dotenv` and sets plain variables isn't reported.
+direnv runs .envrc as shell code every time you cd into the folder. It asks once with `direnv allow`, and after that the file runs with no prompt. Critical when the file fetches, decodes or spawns something. A file that only uses direnv commands such as `use flake`, `layout python` or `dotenv` and sets plain variables isn't reported. Warnings for .envrc files in subfolders are merged into one per project.
 
 What to do: Read the file before you run `direnv allow`, or run `direnv deny` in the folder.
 

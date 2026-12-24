@@ -45,6 +45,20 @@ CACHE_DIRS = frozenset(
 )  # fmt: skip
 
 
+# Folders that hold tests and test data. A rule may drop a warning here, never
+# a critical finding: `npm test` and `pytest` do run code in these folders.
+TEST_DIRS = frozenset(
+    {
+        "test", "tests", "__tests__", "spec", "testing", "e2e", "fixtures", "__fixtures__",
+        "testdata", "test-pages", "vcr_cassettes", "cassettes",
+    }
+)  # fmt: skip
+
+
+def is_test_path(path: str) -> bool:
+    return any(part.lower() in TEST_DIRS for part in path.split("/")[:-1])
+
+
 def is_vendored(path: str) -> bool:
     return any(part in _VENDOR_DIRS for part in path.split("/")[:-1])
 

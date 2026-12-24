@@ -9,6 +9,7 @@ from dontrun.checks._common import (
     as_dict,
     basename,
     find_line,
+    is_test_path,
     parent,
     parse_json,
 )
@@ -124,6 +125,9 @@ def _package_json(tree: FileTree, path: str, reach: Reach) -> Iterator[Finding]:
         return  # npm refuses to install from a broken package.json
 
     reached = reach.npm_reaches(path)
+    # A package.json in a test folder that no install reaches only drops its
+    # warnings. Anything that would be critical at the root is still shown.
+    quiet = not reached and is_test_path(path[len(reach.root_of(path)) :])
     where = "" if reached else _outside(path)
 
     scripts = {k: v for k, v in as_dict(pkg.get("scripts")).items() if isinstance(v, str)}
@@ -139,6 +143,8 @@ def _package_json(tree: FileTree, path: str, reach: Reach) -> Iterator[Finding]:
             severity = Severity.WARNING if common else Severity.CRITICAL
         else:
             severity = Severity.WARNING
+        if severity is Severity.WARNING and quiet:
+            continue
         yield Finding(
             severity if reached else Severity.WARNING,
             "npm-install-script",
@@ -153,7 +159,7 @@ def _package_json(tree: FileTree, path: str, reach: Reach) -> Iterator[Finding]:
         )
 
     has_gyp = f"{parent(path)}binding.gyp" in tree.entries
-    if has_gyp and "install" not in scripts and "preinstall" not in scripts:
+    if has_gyp and "install" not in scripts and "preinstall" not in scripts and not quiet:
         yield Finding(
             Severity.WARNING,
             "npm-install-script",
@@ -163,7 +169,7 @@ def _package_json(tree: FileTree, path: str, reach: Reach) -> Iterator[Finding]:
 
     for field in _DEP_FIELDS:
         for dep, spec in as_dict(pkg.get(field)).items():
-            if not isinstance(spec, str):
+            if not isinstance(spec, str) or quiet:
                 continue
             if _REMOTE_SPEC.match(spec) or _GITHUB_SHORTHAND.match(spec):
                 yield Finding(
