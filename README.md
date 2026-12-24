@@ -80,7 +80,7 @@ Every rule, with why it matters and how to fix it, is in [docs/rules.md](https:/
 - Branches and tags: every check also runs on every branch and tag, read from the object store without checking anything out. A finding that's only on a branch names it, since checking that branch out brings the file in.
 - Editors: VS Code tasks that run on folder open, settings that point VS Code at a program the project ships, terminal variables such as `NODE_OPTIONS`, dev container commands and home folder mounts, and JetBrains startup tasks and file watchers.
 - AI agents: Claude Code hooks and command settings, `enableAllProjectMcpServers`, MCP servers for Claude Code, Cursor, VS Code, Gemini CLI, Roo and Kiro, and Cursor and Gemini hooks.
-- JavaScript: install scripts (following `npm run` chains), git and URL dependencies, `.npmrc` program settings and registries, `yarnPath`, `.pnpmfile.cjs`, and shipped `node_modules`.
+- JavaScript: install scripts (following `npm run` chains), dependencies that GitHub lists as npm malware (checked offline against a copy that ships with dontrun), git and URL dependencies, `.npmrc` program settings and registries, `yarnPath`, `.pnpmfile.cjs`, and shipped `node_modules`.
 - Python: `setup.py`, suspicious `conftest.py`, `.pth` import lines, `sitecustomize.py`, in-tree build backends, hatch, poetry and pdm build hooks, and package indexes other than PyPI.
 - Shell and containers: `.envrc` files that run more than direnv's own setup commands, and docker compose files that mount your home folder, credentials, the host's root or the Docker socket, or that use `privileged: true` or `pid: host`.
 - File contents: downloads piped into a shell, `eval` of a network response, decoded strings that get executed, base64 that decodes to code, obfuscator output, code pushed off-screen with whitespace, bidirectional control characters, PowerShell download cradles, reverse shells, payloads fetched from blockchain APIs, webhook and paste services, and URLs to raw IP addresses.
@@ -102,12 +102,13 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
 uv run python -m dontrun.rules > docs/rules.md   # after changing a rule
+GITHUB_TOKEN=... uv run python scripts/update_malicious_packages.py  # refresh the npm malware list
 vhs docs/demo.tape                               # retake the recording
 ```
 
 ## Credit
 
-The indicator list comes from [contagious-interview-shield](https://github.com/aldian/contagious-interview-shield), and the webhook and paste service list from [GuardDog](https://github.com/DataDog/guarddog). See [NOTICE](https://github.com/wubeZ/dontrun/blob/main/NOTICE).
+The indicator list comes from [contagious-interview-shield](https://github.com/aldian/contagious-interview-shield), and the webhook and paste service list from [GuardDog](https://github.com/DataDog/guarddog). The list of malicious npm packages comes from the [GitHub Advisory Database](https://github.com/advisories), licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). See [NOTICE](https://github.com/wubeZ/dontrun/blob/main/NOTICE).
 
 ## License
 

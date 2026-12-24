@@ -10,6 +10,7 @@ from dontrun.checks import (
     git_files,
     git_hooks,
     javascript,
+    npm_packages,
     python,
     shell_env,
 )
@@ -26,6 +27,7 @@ CHECKS: tuple[Check, ...] = (
     editors.check,
     ai_agents.check,
     javascript.check,
+    npm_packages.check,
     python.check,
     shell_env.check,
     content.check,
