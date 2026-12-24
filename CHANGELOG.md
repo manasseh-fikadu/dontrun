@@ -20,6 +20,9 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `content-remote-eval` no longer matches `eval(document.body...)`, which runs the page's own DOM. Running `req.body` or `request.body` is a warning that says the code comes from an HTTP request.
 - `content-powershell-cradle` is a warning for the official Chocolatey installer command, which downloads `https://chocolatey.org/install.ps1` or `https://community.chocolatey.org/install.ps1`. Any other URL, and any `-EncodedCommand`, stays critical.
 - `pth-import` is a warning for a `.pth` file in a committed virtualenv, a `venv`, `.venv`, `.tox` or `.nox` folder or one with a `pyvenv.cfg`, unless the line runs a command, fetches or decodes something. Python only runs it when someone uses that virtualenv. The `__import__` calls in setuptools' namespace-package lines don't count.
+- `content-shady-link` skips links on comment lines and checks every link in a file, not only the first. Each domain is reported once per project, and the message counts the other files that link to it.
+- `content-download-exec` skips comment lines, `.html` and `.htm` files, files under `.github/`, and `action.yml` files. Workflows and actions run on CI runners, not on the machine of someone who clones or opens the project. A risky download later in a file is no longer hidden by a plain one before it.
+- `content-raw-ip-url` skips public DNS resolvers (`1.1.1.1`, `1.0.0.1`, `8.8.8.8`, `8.8.4.4`, `9.9.9.9`, `149.112.112.112`, `208.67.222.222`, `208.67.220.220`) and the placeholders `1.2.3.4` and `93.184.216.34`.
 
 ## [0.2.0] - 2026-12-23
 

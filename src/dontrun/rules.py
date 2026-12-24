@@ -442,7 +442,9 @@ _RULES: tuple[Rule, ...] = (
         "Piping curl or wget into a shell runs whatever the server sends, and the server can "
         "send you something else than it sends a reviewer. It's critical when the URL is plain "
         "HTTP, a raw IP address, a shady service or a known indicator, and a warning otherwise, "
-        "since installers do this legitimately." + _FIXTURE,
+        "since installers do this legitimately. Comment lines, HTML pages, files under `.github/` "
+        "and `action.yml` files are skipped. A comment or a page doesn't run, and workflows run "
+        "on CI runners, not on your machine." + _FIXTURE,
         "Read what the URL serves without running it, or remove the line.",
     ),
     Rule(
@@ -521,13 +523,17 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "content-shady-link", "Content", W,
         "A URL shortener, tunnel, paste site or webhook service",
-        "Malware uses these to fetch payloads and send stolen data. List from GuardDog.",
+        "Malware uses these to fetch payloads and send stolen data. List from GuardDog. Links "
+        "in comment lines are skipped, and each domain is reported once per project with a "
+        "count of the other files that link to it.",
         "Check what the link is for.",
     ),
     Rule(
         "content-raw-ip-url", "Content", W,
         "A URL with a public IP address",
-        "Real services use names. Malware staging servers often don't.",
+        "Real services use names. Malware staging servers often don't. Private and loopback "
+        "addresses, public DNS resolvers such as 1.1.1.1 and 8.8.8.8, and the placeholders "
+        "1.2.3.4 and 93.184.216.34 are skipped.",
         "Check what the address serves.",
     ),
     Rule(

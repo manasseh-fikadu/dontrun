@@ -176,6 +176,7 @@ _LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 
 def check(tree: FileTree) -> Iterator[Finding]:
     memo = tree.content_memo if isinstance(tree, RefTree) else None
+    links: dict[str, list[Finding]] = {}
     for path, entry in tree.entries.items():
         if entry.kind is not EntryKind.FILE or is_vendored(path) or _in_git_dir(path):
             continue
@@ -186,13 +187,34 @@ def check(tree: FileTree) -> Iterator[Finding]:
         key = tree.blob_id(path) if isinstance(tree, RefTree) else None
         if memo is not None and key is not None and key in memo:
             # Same file contents on another branch: reuse the result.
-            yield from (replace(f, path=path) for f in memo[key])
+            yield from _hold_links([replace(f, path=path) for f in memo[key]], links)
             continue
         data = tree.read(path)
         found = [] if data is None else _one_per_line(list(_check_file(path, data)))
         if memo is not None and key is not None:
             memo[key] = found
-        yield from found
+        yield from _hold_links(found, links)
+    yield from _merge_links(links)
+
+
+def _hold_links(found: list[Finding], links: dict[str, list[Finding]]) -> Iterator[Finding]:
+    """Yield findings, keeping shady-link ones back in `links` by message."""
+    for f in found:
+        if f.rule_id == "content-shady-link":
+            links.setdefault(f.message, []).append(f)
+        else:
+            yield f
+
+
+def _merge_links(links: dict[str, list[Finding]]) -> Iterator[Finding]:
+    """One shady-link finding per domain, naming how many other files have it."""
+    for message, found in links.items():
+        first, *rest = sorted(found, key=lambda f: f.path)
+        if len(rest) == 1:
+            first = replace(first, message=f"{message}; 1 other file also links to it")
+        elif rest:
+            first = replace(first, message=f"{message}; {len(rest)} other files also link to it")
+        yield first
 
 
 def _one_per_line(found: list[Finding]) -> list[Finding]:
@@ -339,18 +361,7 @@ def _indicators(path: str, text: str) -> Iterator[Finding]:
 
 
 def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
-    if (m := _DOWNLOAD_EXEC.search(text)) is not None:
-        _, line = _line_at(text, m.start())
-        why = _risky_url(line)
-        yield _finding(
-            Severity.CRITICAL if why else Severity.WARNING,
-            "content-download-exec",
-            path,
-            "pipes a download into a shell or interpreter, which runs whatever the server sends"
-            + (f"; the URL is {why}" if why else ""),
-            text,
-            m.start(),
-        )
+    yield from _download_exec(path, text)
 
     yield from _remote_eval(path, text)
 
@@ -414,21 +425,30 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
         )
 
     if kind in ("code", "build", "other"):
-        if (m := _SHADY.search(text)) is not None:
+        for m in _SHADY.finditer(text):
+            # A link in a comment fetches nothing.
+            if _is_comment(_line_at(text, m.start())[1]):
+                continue
             yield _finding(
                 Severity.WARNING,
                 "content-shady-link",
                 path,
-                f"links to {m.group(0)}, a service malware uses to fetch payloads or send data",
+                f"links to {m.group(0).lower()}, a service malware uses to fetch payloads or "
+                "send data",
                 text,
                 m.start(),
             )
+            break
         for m in _IP_URL.finditer(text):
             try:
                 address = ipaddress.ip_address(m.group(1))
             except ValueError:
                 continue
-            if address.is_global and _INDICATOR.search(m.group(0)) is None:
+            if (
+                address.is_global
+                and str(address) not in _WELL_KNOWN_IPS
+                and _INDICATOR.search(m.group(0)) is None
+            ):
                 yield _finding(
                     Severity.WARNING,
                     "content-raw-ip-url",
@@ -438,6 +458,61 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
                     m.start(),
                 )
                 break
+
+
+# Public DNS resolvers and common placeholder addresses. Nobody hosts a
+# payload on a public resolver, and a DNS-over-HTTPS URL fetches no code.
+_WELL_KNOWN_IPS = frozenset(
+    {
+        "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112",
+        "208.67.222.222", "208.67.220.220", "1.2.3.4", "93.184.216.34",
+    }
+)  # fmt: skip
+
+_COMMENT = ("//", "#", "*", "/*", "<!--", "--")
+
+
+def _is_comment(line: str) -> bool:
+    return line.lstrip().startswith(_COMMENT)
+
+
+def _download_exec(path: str, text: str) -> Iterator[Finding]:
+    # HTML can't pipe anything into a shell; a page that shows an install
+    # command is documentation. Workflows under .github/ and actions run on
+    # CI runners, not on the machine of someone who clones, installs or opens
+    # the project, so an attacker gains nothing there against that person.
+    if _ext(path) in (".html", ".htm") or basename(path) in ("action.yml", "action.yaml"):
+        return
+    if ".github" in path.split("/")[:-1]:
+        return
+    warning: re.Match[str] | None = None
+    for m in _DOWNLOAD_EXEC.finditer(text):
+        _, line = _line_at(text, m.start())
+        if _is_comment(line):
+            continue  # a usage note at the top of an install script
+        why = _risky_url(line)
+        if why is None:
+            warning = warning or m
+            continue
+        yield _finding(
+            Severity.CRITICAL,
+            "content-download-exec",
+            path,
+            "pipes a download into a shell or interpreter, which runs whatever the server sends"
+            f"; the URL is {why}",
+            text,
+            m.start(),
+        )
+        return
+    if warning is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-download-exec",
+            path,
+            "pipes a download into a shell or interpreter, which runs whatever the server sends",
+            text,
+            warning.start(),
+        )
 
 
 _URL = re.compile(r"\b(https?)://([^\s/'\"`:)]+)", re.IGNORECASE)
