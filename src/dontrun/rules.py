@@ -343,7 +343,10 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "pth-import", "Python", CW,
         "An import line in a .pth file",
-        "Python runs import lines in .pth files in site-packages at every interpreter start.",
+        "Python runs import lines in .pth files in site-packages at every interpreter start. "
+        "In a virtualenv committed to the project, it's a warning unless the line runs a "
+        "command, fetches or decodes something, since the file only runs when someone uses "
+        "that virtualenv.",
         "Delete the file, or the virtual environment it's in.",
     ),
     Rule(

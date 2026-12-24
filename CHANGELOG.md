@@ -19,6 +19,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `content-bidi` is a warning when every override, embedding and isolate on a line is closed on the same line, as in a sanitizer test string. Trojan Source lines leave one open and stay critical.
 - `content-remote-eval` no longer matches `eval(document.body...)`, which runs the page's own DOM. Running `req.body` or `request.body` is a warning that says the code comes from an HTTP request.
 - `content-powershell-cradle` is a warning for the official Chocolatey installer command, which downloads `https://chocolatey.org/install.ps1` or `https://community.chocolatey.org/install.ps1`. Any other URL, and any `-EncodedCommand`, stays critical.
+- `pth-import` is a warning for a `.pth` file in a committed virtualenv, a `venv`, `.venv`, `.tox` or `.nox` folder or one with a `pyvenv.cfg`, unless the line runs a command, fetches or decodes something. Python only runs it when someone uses that virtualenv. The `__import__` calls in setuptools' namespace-package lines don't count.
 
 ## [0.2.0] - 2026-12-23
 

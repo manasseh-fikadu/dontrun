@@ -348,7 +348,7 @@ What to do: Read it before running pytest.
 
 An import line in a .pth file. Severity: critical or warning.
 
-Python runs import lines in .pth files in site-packages at every interpreter start.
+Python runs import lines in .pth files in site-packages at every interpreter start. In a virtualenv committed to the project, it's a warning unless the line runs a command, fetches or decodes something, since the file only runs when someone uses that virtualenv.
 
 What to do: Delete the file, or the virtual environment it's in.
 

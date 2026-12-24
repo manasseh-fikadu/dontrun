@@ -120,22 +120,47 @@ def _conftest(tree: FileTree, path: str) -> Iterator[Finding]:
         )
 
 
+_VENV_DIRS = frozenset({"venv", ".venv", ".tox", ".nox"})
+
+
 def _pth(tree: FileTree, path: str) -> Iterator[Finding]:
     text = read_text(tree, path)
     if text is None:
         return
     in_site = "/site-packages/" in f"/{path}" or "/dist-packages/" in f"/{path}"
+    venv = _venv_root(tree, path) if in_site else None
     for number, line in enumerate(text.splitlines(), start=1):
-        if line.startswith(("import ", "import\t")):
-            yield Finding(
-                Severity.CRITICAL if in_site else Severity.WARNING,
-                "pth-import",
-                path,
-                "Python runs import lines in .pth files at every interpreter start"
-                + ("" if in_site else ", once this file lands in site-packages"),
-                number,
-                make_snippet(line),
+        if not line.startswith(("import ", "import\t")):
+            continue
+        # setuptools writes namespace-package lines that call __import__, so
+        # only other calls count as running something.
+        runs = any(m.group(0) != "__import__" for m in PY_SUSPICIOUS.finditer(line))
+        if venv is not None and not runs:
+            # A committed virtualenv runs this only when someone uses it, for
+            # example when an editor picks it as the project's interpreter.
+            severity = Severity.WARNING
+            message = f"runs when someone uses the virtualenv committed at {venv}"
+        else:
+            severity = Severity.CRITICAL if in_site else Severity.WARNING
+            message = "Python runs import lines in .pth files at every interpreter start" + (
+                "" if in_site else ", once this file lands in site-packages"
             )
+        yield Finding(severity, "pth-import", path, message, number, make_snippet(line))
+
+
+def _venv_root(tree: FileTree, path: str) -> str | None:
+    """The committed virtualenv folder holding this site-packages file, if any."""
+    parts = path.split("/")
+    site = next(i for i, p in enumerate(parts) if p in ("site-packages", "dist-packages"))
+    for i, part in enumerate(parts[:site]):
+        if part in _VENV_DIRS:
+            return "/".join(parts[: i + 1])
+    for i in range(site - 1, -1, -1):
+        if parts[i].lower() == "lib":
+            root = "/".join(parts[:i])
+            if f"{root}/pyvenv.cfg".lstrip("/") in tree.entries:
+                return root or "."
+    return None
 
 
 def _startup_module(path: str) -> Finding:
