@@ -75,9 +75,24 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
         {"app/x.py": "import base64\nexec(base64.b64decode(BLOB))\n"},
         {(C, "content-decode-exec", "app/x.py")},
     ),
-    "js atob and eval apart": (
+    "js atob and eval two lines apart": (
         {"public/x.js": "const s = atob(blob);\n\nfunction run() { eval(s) }\n"},
+        {(C, "content-decode-exec", "public/x.js")},
+    ),
+    "js atob and eval ten lines apart": (
+        {"public/x.js": "const s = atob(blob);\n" + "\n" * 10 + "function run() { eval(s) }\n"},
         {(W, "content-decode-exec", "public/x.js")},
+    ),
+    "a decoded URL fetched, with eval far away": (
+        {
+            "server/report.js": f"const u = atob('{b64('https://api.example.com/x')}');\n"
+            "const r = await axios.get(u);\n" + "\n" * 50 + "eval(code)\n"
+        },
+        {(C, "content-decode-exec", "server/report.js")},
+    ),
+    "decode and eval in a saved page": (
+        {"test/test-pages/news/source.html": "<script>var s = atob(d);\neval(s)</script>\n"},
+        {(W, "content-decode-exec", "test/test-pages/news/source.html")},
     ),
     "base64 that decodes to code": (
         {"config/settings.js": f"module.exports = '{B64_PAYLOAD}';\n"},
@@ -218,6 +233,9 @@ HARMLESS: dict[str, dict[str, str]] = {
     },
     "base64 inside a playground link": {
         "src/runner.ts": f"// See https://play.example.com/try/#{B64_PAYLOAD}\nexport {{}}\n",
+    },
+    "decode and eval far apart": {
+        "scripts/tests.js": "const zip = atob(fixture);\n" + "\n" * 40 + "new Function(code)\n",
     },
     "regex exec and cursor execute": {
         "app/db.py": "import base64\nm = PATTERN.exec(s)\n"

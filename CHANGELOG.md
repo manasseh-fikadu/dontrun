@@ -15,6 +15,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `content-encoded-payload` no longer reports base64 whose only code word is a URL, unless the URL is a raw IP address, a shady service or a known indicator. It also skips base64 inside a URL, such as a playground link, and base64 that decodes to an HTML or XML document, such as a recorded HTTP response.
 - Critical content findings become warnings in test fixture data: an HTML, JSON, YAML or XML file under a folder named `fixtures`, `__fixtures__`, `testdata`, `test-pages`, `vcr_cassettes` or `cassettes`. Saved web pages and recorded HTTP responses hold real scripts that nothing runs. Code files in test folders keep full severity, because test runners run them.
 - `content-decode-exec` and `content-bidi` are warnings in a minified bundle, a file of 256 KiB or more whose lines average 500 characters or more. On a one-line bundle the decode call and an unrelated `eval` share the only line. Config files and files under `.vscode/` and `.cursor/` keep full severity.
+- `content-decode-exec` is critical when the `eval` or `exec` is within 5 lines of the decode call, not only on the same line, and when the decoded text is a URL and the file calls `axios`, `fetch`, `https.get` or `request`. It warns when they are 6 to 20 lines apart and says nothing when they are further apart, since a decode for data and an unrelated `eval` hundreds of lines away is common. It now checks every decode call, not only the first.
 
 ## [0.2.0] - 2026-12-23
 

@@ -480,7 +480,7 @@ What to do: Don't run the project.
 
 Decoded text passed to eval or exec. Severity: critical or warning.
 
-Decoding base64 and then running it hides the code from a reader. Critical when both happen on one line. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`. It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more whose lines average 500 characters or more.
+Decoding base64 and then running it hides the code from a reader. Critical when the eval or exec is within 5 lines of the decode call, or when the decoded text is a URL and the file fetches something. A warning when they are 6 to 20 lines apart. Further apart they're usually unrelated, so dontrun doesn't report them. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`. It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more whose lines average 500 characters or more.
 
 What to do: Decode the string by hand and read it.
 

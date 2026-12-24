@@ -453,8 +453,10 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "content-decode-exec", "Content", CW,
         "Decoded text passed to eval or exec",
-        "Decoding base64 and then running it hides the code from a reader. Critical when both "
-        "happen on one line." + _FIXTURE + _BUNDLE,
+        "Decoding base64 and then running it hides the code from a reader. Critical when the "
+        "eval or exec is within 5 lines of the decode call, or when the decoded text is a URL "
+        "and the file fetches something. A warning when they are 6 to 20 lines apart. Further "
+        "apart they're usually unrelated, so dontrun doesn't report them." + _FIXTURE + _BUNDLE,
         "Decode the string by hand and read it.",
     ),
     Rule(

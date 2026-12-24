@@ -9,6 +9,7 @@ rules (DataDog/guarddog, Apache-2.0), rewritten as Python regexes.
 
 import base64
 import binascii
+import bisect
 import hashlib
 import ipaddress
 import re
@@ -492,24 +493,78 @@ def _risky_url(line: str, plain_http: bool = True) -> str | None:
     return None
 
 
+# How far apart, in lines, a decode call and an exec call may be.
+_NEAR = 5  # critical: the decoded text is run right away
+_FAR = 20  # warning: further apart, the two are usually unrelated
+_LITERAL_ARG = re.compile(r"""\s*b?['"]([A-Za-z0-9+/]{8,}={0,2})['"]""")
+_FETCH_CALL = re.compile(r"\b(axios(\.\w+)?|fetch|https?\.get|request)\s*\(")
+
+
 def _decode_exec(path: str, text: str) -> Iterator[Finding]:
-    for decode, execute in ((_PY_DECODE, _PY_EXEC), (_JS_DECODE, _JS_EXEC)):
-        d = decode.search(text)
-        if d is None or execute.search(text) is None:
+    starts = [0, *(m.end() for m in re.finditer("\n", text))]
+    fetches = _FETCH_CALL.search(text) is not None
+    found = [
+        f
+        for decode, execute in ((_PY_DECODE, _PY_EXEC), (_JS_DECODE, _JS_EXEC))
+        if (f := _decode_exec_one(path, text, starts, fetches, decode, execute)) is not None
+    ]
+    if found:
+        yield max(found, key=lambda f: f.severity)
+
+
+def _decode_exec_one(
+    path: str,
+    text: str,
+    starts: list[int],
+    fetches: bool,
+    decode: re.Pattern[str],
+    execute: re.Pattern[str],
+) -> Finding | None:
+    """The finding for the decode call nearest to an exec call, if any is near."""
+    execs = [bisect.bisect_right(starts, m.start()) for m in execute.finditer(text)]
+    if not execs:
+        return None
+    warning: Finding | None = None
+    for d in decode.finditer(text):
+        number = bisect.bisect_right(starts, d.start())
+        line = text[starts[number - 1] : starts[number] - 1 if number < len(starts) else None]
+        i = bisect.bisect_left(execs, number)
+        gap = min(abs(execs[j] - number) for j in (i - 1, i) if 0 <= j < len(execs))
+        away = f"{gap} line{'s' if gap > 1 else ''} away"
+        if gap == 0:
+            message = "decodes base64 and runs it"
+        elif gap <= _NEAR:
+            message = f"decodes base64 and runs it {away}"
+        elif fetches and _decodes_to_url(text, d):
+            message = "decodes a hidden URL, fetches it and calls eval or exec"
+        else:
+            if gap <= _FAR and warning is None:
+                warning = Finding(
+                    Severity.WARNING,
+                    "content-decode-exec",
+                    path,
+                    f"decodes base64 and calls eval or exec {away}",
+                    number,
+                    make_snippet(line),
+                )
             continue
-        number, line = _line_at(text, d.start())
-        same_line = execute.search(line) is not None
-        yield Finding(
-            Severity.CRITICAL if same_line else Severity.WARNING,
-            "content-decode-exec",
-            path,
-            "decodes base64 and runs it"
-            if same_line
-            else "decodes base64 and calls eval or exec elsewhere in the file",
-            number,
-            make_snippet(line),
+        return Finding(
+            Severity.CRITICAL, "content-decode-exec", path, message, number, make_snippet(line)
         )
-        return
+    return warning
+
+
+def _decodes_to_url(text: str, decode: re.Match[str]) -> bool:
+    """Whether this decode call's argument is a base64 literal of a URL."""
+    m = _LITERAL_ARG.match(text, text.find("(", decode.start()) + 1)
+    if m is None:
+        return False
+    blob = m.group(1)
+    try:
+        plain = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return plain.startswith((b"http://", b"https://"))
 
 
 def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
