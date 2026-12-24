@@ -117,6 +117,17 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
         },
         {(C, "content-hidden-code", "tailwind.config.js")},
     ),
+    "a call pushed off-screen": (
+        {"src/app.js": "start();" + " " * 250 + "track(user)\n"},
+        {(W, "content-hidden-code", "src/app.js")},
+    ),
+    "code pushed off-screen after an aligned comment": (
+        {
+            "src/app.js": "a = 1;" + " " * 250 + "// note\n"
+            "b = 2;" + " " * 250 + "require('child_process').exec(cmd)\n"
+        },
+        {(C, "content-hidden-code", "src/app.js")},
+    ),
     "trojan source": (
         {"src/auth.js": f"if (role !== 'admin{BIDI}') {{ deny() }}\n"},
         {(C, "content-bidi", "src/auth.js")},
@@ -295,6 +306,15 @@ HARMLESS: dict[str, dict[str, str]] = {
     },
     "public DNS and placeholder addresses": {
         "tests/net.test.js": "lookup('https://8.8.8.8/resolve');\nget('http://1.2.3.4/x');\n",
+    },
+    "aligned trailing comments and tables": {
+        "conf.go": 'cert := "' + "A" * 250 + '"\nkey := 1' + " " * 240 + "//nolint:lll\n",
+        "banner.kt": 'val art = """\n  /|' + " " * 220 + '|/\n"""\n',
+    },
+    "a deeply indented block": {
+        "views/backup.php": " " * 300
+        + "<div>\n"
+        + "".join(" " * 320 + f'<td class="c{i}">{i}</td>\n' for i in range(3)),
     },
     "regex exec and cursor execute": {
         "app/db.py": "import base64\nm = PATTERN.exec(s)\n"

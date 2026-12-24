@@ -486,7 +486,10 @@ _RULES: tuple[Rule, ...] = (
         "content-hidden-code", "Content", CW,
         "Code pushed off-screen with whitespace",
         "Hundreds of spaces before code on one line hide it past the edge of an editor or a "
-        "GitHub diff." + _FIXTURE,
+        "GitHub diff. Critical when the hidden text fetches, decodes or runs something. A "
+        "warning when it looks like other code. A trailing comment aligned far to the right, "
+        "a word without code around it, and a line in a block indented about as deep are "
+        "skipped." + _FIXTURE,
         "Scroll the line, or search the file for long runs of spaces.",
     ),
     Rule(

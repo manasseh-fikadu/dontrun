@@ -382,20 +382,7 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
             m.group(0),
         )
 
-    if (m := _HIDDEN.search(text)) is not None:
-        number, line = _line_at(text, m.start())
-        hidden = line.lstrip()
-        hidden = hidden[hidden.find(" " * 50) :].strip() if " " * 50 in hidden else hidden
-        bad = SUSPICIOUS.search(hidden) or _JS_EXEC.search(hidden) or _PY_EXEC.search(hidden)
-        yield Finding(
-            Severity.CRITICAL if bad else Severity.WARNING,
-            "content-hidden-code",
-            path,
-            f"line {number} has code after {len(m.group(0))} characters of whitespace, "
-            "past the edge of most editors",
-            number,
-            make_snippet(hidden),
-        )
+    yield from _hidden_code(path, text)
 
     if kind != "other" or path.endswith((".json", ".jsonc")):
         yield from _bidi(path, text)
@@ -548,6 +535,60 @@ _NEAR = 5  # critical: the decoded text is run right away
 _FAR = 20  # warning: further apart, the two are usually unrelated
 _LITERAL_ARG = re.compile(r"""\s*b?['"]([A-Za-z0-9+/]{8,}={0,2})['"]""")
 _FETCH_CALL = re.compile(r"\b(axios(\.\w+)?|fetch|https?\.get|request)\s*\(")
+
+
+def _hidden_code(path: str, text: str) -> Iterator[Finding]:
+    warning: tuple[re.Match[str], str] | None = None
+    for m in _HIDDEN.finditer(text):
+        start = text.rfind("\n", 0, m.start()) + 1
+        end = text.find("\n", m.start())
+        line = text[start : end if end != -1 else len(text)]
+        hidden = line.lstrip()
+        hidden = hidden[hidden.find(" " * 50) :].strip() if " " * 50 in hidden else hidden
+        if SUSPICIOUS.search(hidden) or _JS_EXEC.search(hidden) or _PY_EXEC.search(hidden):
+            yield _hidden_finding(Severity.CRITICAL, path, text, m, hidden)
+            return
+        if warning is None and _looks_like_code(hidden) and not _block_indent(text, start, m):
+            warning = (m, hidden)
+    if warning is not None:
+        yield _hidden_finding(Severity.WARNING, path, text, *warning)
+
+
+def _hidden_finding(
+    severity: Severity, path: str, text: str, m: re.Match[str], hidden: str
+) -> Finding:
+    number = text.count("\n", 0, m.start()) + 1
+    return Finding(
+        severity,
+        "content-hidden-code",
+        path,
+        f"line {number} has code after {len(m.group(0))} characters of whitespace, "
+        "past the edge of most editors",
+        number,
+        make_snippet(hidden),
+    )
+
+
+def _looks_like_code(hidden: str) -> bool:
+    """Whether text after a long gap could do something: not a comment, table or word."""
+    if hidden.startswith(("//", "#", "/*", "<!--")):
+        return False  # an aligned trailing comment
+    return _CODE_WORDS.search(hidden) is not None or "(" in hidden or "=" in hidden
+
+
+def _block_indent(text: str, start: int, m: re.Match[str]) -> bool:
+    """Whether a deeply indented line sits in a block indented about as deep."""
+    if not m.group(0)[0].isspace():
+        return False  # a gap inside the line, not an indent
+    end = start - 1
+    while end > 0:
+        prev_start = text.rfind("\n", 0, end) + 1
+        prev = text[prev_start:end]
+        if prev.strip():
+            indent = len(prev) - len(prev.lstrip())
+            return abs(indent - len(m.group(0))) <= 40
+        end = prev_start - 1
+    return False
 
 
 def _remote_eval(path: str, text: str) -> Iterator[Finding]:

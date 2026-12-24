@@ -504,7 +504,7 @@ What to do: Don't run the file. Minified libraries don't look like this.
 
 Code pushed off-screen with whitespace. Severity: critical or warning.
 
-Hundreds of spaces before code on one line hide it past the edge of an editor or a GitHub diff. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
+Hundreds of spaces before code on one line hide it past the edge of an editor or a GitHub diff. Critical when the hidden text fetches, decodes or runs something. A warning when it looks like other code. A trailing comment aligned far to the right, a word without code around it, and a line in a block indented about as deep are skipped. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Scroll the line, or search the file for long runs of spaces.
 

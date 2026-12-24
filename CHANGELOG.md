@@ -23,6 +23,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `content-shady-link` skips links on comment lines and checks every link in a file, not only the first. Each domain is reported once per project, and the message counts the other files that link to it.
 - `content-download-exec` skips comment lines, `.html` and `.htm` files, files under `.github/`, and `action.yml` files. Workflows and actions run on CI runners, not on the machine of someone who clones or opens the project. A risky download later in a file is no longer hidden by a plain one before it.
 - `content-raw-ip-url` skips public DNS resolvers (`1.1.1.1`, `1.0.0.1`, `8.8.8.8`, `8.8.4.4`, `9.9.9.9`, `149.112.112.112`, `208.67.222.222`, `208.67.220.220`) and the placeholders `1.2.3.4` and `93.184.216.34`.
+- `content-hidden-code` warns only when the text after the gap looks like code: it has a code word, `(` or `=`, and doesn't start with a comment marker. A line indented within 40 characters of the line above is part of an indented block and doesn't warn. Every gap in the file is checked, so a harmless one no longer hides a critical one later.
 
 ## [0.2.0] - 2026-12-23
 
