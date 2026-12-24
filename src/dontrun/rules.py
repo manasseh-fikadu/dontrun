@@ -23,6 +23,16 @@ C = frozenset({Severity.CRITICAL})
 W = frozenset({Severity.WARNING})
 CW = frozenset({Severity.CRITICAL, Severity.WARNING})
 
+# Appended to content rules that the test fixture data rule lowers.
+_FIXTURE = (
+    " It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as "
+    "`fixtures`, `testdata` or `test-pages`."
+)
+_BUNDLE = (
+    " It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more "
+    "whose lines average 500 characters or more."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Rule:
@@ -429,70 +439,73 @@ _RULES: tuple[Rule, ...] = (
         "Piping curl or wget into a shell runs whatever the server sends, and the server can "
         "send you something else than it sends a reviewer. It's critical when the URL is plain "
         "HTTP, a raw IP address, a shady service or a known indicator, and a warning otherwise, "
-        "since installers do this legitimately.",
+        "since installers do this legitimately." + _FIXTURE,
         "Read what the URL serves without running it, or remove the line.",
     ),
     Rule(
-        "content-remote-eval", "Content", C,
+        "content-remote-eval", "Content", CW,
         "Code that runs what it fetched",
         "eval, new Function or exec applied to an HTTP response runs code the server picks. "
-        "Contagious Interview lures fetch from a fake API, often in an error handler.",
+        "Contagious Interview lures fetch from a fake API, often in an error handler."
+        + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(
         "content-decode-exec", "Content", CW,
         "Decoded text passed to eval or exec",
         "Decoding base64 and then running it hides the code from a reader. Critical when both "
-        "happen on one line.",
+        "happen on one line." + _FIXTURE + _BUNDLE,
         "Decode the string by hand and read it.",
     ),
     Rule(
-        "content-encoded-payload", "Content", C,
+        "content-encoded-payload", "Content", CW,
         "A long base64 string that decodes to code",
         "Hiding code in base64 has no honest use in a source file. A URL alone doesn't count as "
         "code unless it's a raw IP address, a shady service or a known indicator, "
         "since JSON and JWTs carry URLs all the time. Base64 inside a URL and base64 of an HTML "
-        "or XML document are skipped.",
+        "or XML document are skipped." + _FIXTURE,
         "Decode it and read it.",
     ),
     Rule(
-        "content-js-obfuscation", "Content", C,
+        "content-js-obfuscation", "Content", CW,
         "Obfuscated JavaScript",
         "`_0x1a2b`-style names come from obfuscation tools. BeaverTail, the Contagious Interview "
-        "stealer, ships this way.",
+        "stealer, ships this way." + _FIXTURE,
         "Don't run the file. Minified libraries don't look like this.",
     ),
     Rule(
         "content-hidden-code", "Content", CW,
         "Code pushed off-screen with whitespace",
         "Hundreds of spaces before code on one line hide it past the edge of an editor or a "
-        "GitHub diff.",
+        "GitHub diff." + _FIXTURE,
         "Scroll the line, or search the file for long runs of spaces.",
     ),
     Rule(
-        "content-bidi", "Content", C,
+        "content-bidi", "Content", CW,
         "Bidirectional control characters in code",
-        "These make code display differently from how it runs (Trojan Source, CVE-2021-42574).",
+        "These make code display differently from how it runs (Trojan Source, CVE-2021-42574)."
+        + _FIXTURE
+        + _BUNDLE,
         "Remove the characters and reread the line.",
     ),
     Rule(
-        "content-powershell-cradle", "Content", C,
+        "content-powershell-cradle", "Content", CW,
         "An encoded PowerShell command or download cradle",
         "An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or "
-        "downloaded code.",
+        "downloaded code." + _FIXTURE,
         "Decode it and read it.",
     ),
     Rule(
-        "content-reverse-shell", "Content", C,
+        "content-reverse-shell", "Content", CW,
         "A reverse shell",
-        "It hands a remote machine a shell on yours.",
+        "It hands a remote machine a shell on yours." + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(
-        "content-blockchain-dead-drop", "Content", C,
+        "content-blockchain-dead-drop", "Content", CW,
         "Code that reads a blockchain transaction and runs it",
         "Some Contagious Interview loaders read their next stage from a TRON or BSC "
-        "transaction, so there's no server to take down.",
+        "transaction, so there's no server to take down." + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(

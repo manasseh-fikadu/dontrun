@@ -232,8 +232,51 @@ def _check_file(path: str, data: bytes) -> Iterator[Finding]:
     built = _MINIFIED.search(path) is not None or any(
         part in _BUILD_DIRS for part in path.split("/")[:-1]
     )
-    if not built:  # bundles and source maps legitimately use eval, atob and long lines
-        yield from _patterns(path, text, kind)
+    if built:  # bundles and source maps legitimately use eval, atob and long lines
+        return
+    found = _patterns(path, text, kind)
+    if _is_fixture_data(path):
+        found = _soften(found, None, "the file is test fixture data")
+    elif _is_bundle(path, len(data), text):
+        found = _soften(found, _BUNDLE_RULES, "the file is a minified bundle")
+    yield from found
+
+
+# Test fixture data: saved pages, recorded HTTP responses and parser test
+# data. Test runners load these files as data and don't run them. An attacker
+# gains little by putting a payload here: something must still load and run
+# it, and that loader is a code file, which keeps full severity. Code files
+# in test folders keep full severity too, because npm test and pytest run them.
+_FIXTURE_DIRS = frozenset(
+    {"fixtures", "__fixtures__", "testdata", "test-pages", "vcr_cassettes", "cassettes"}
+)
+_FIXTURE_EXT = frozenset({".html", ".htm", ".json", ".yml", ".yaml", ".xml"})
+
+# A large file with long lines is a minified bundle, where decode calls, eval
+# and bidi characters in string data are normal. Padding a payload past this
+# size only lowers these two rules. The other rules keep full severity.
+_BUNDLE_SIZE = 256 * 1024
+_BUNDLE_LINE = 500
+_BUNDLE_RULES = frozenset({"content-decode-exec", "content-bidi"})
+
+
+def _is_fixture_data(path: str) -> bool:
+    folders = path.split("/")[:-1]
+    return _ext(path) in _FIXTURE_EXT and any(part in _FIXTURE_DIRS for part in folders)
+
+
+def _is_bundle(path: str, size: int, text: str) -> bool:
+    if ".config." in basename(path) or any(p in (".vscode", ".cursor") for p in path.split("/")):
+        return False  # tools load these on their own
+    return size >= _BUNDLE_SIZE and len(text) / (text.count("\n") + 1) >= _BUNDLE_LINE
+
+
+def _soften(found: Iterator[Finding], rules: frozenset[str] | None, why: str) -> Iterator[Finding]:
+    """Turn critical findings of `rules` (all content rules if None) into warnings."""
+    for f in found:
+        if f.severity is Severity.CRITICAL and (rules is None or f.rule_id in rules):
+            f = replace(f, severity=Severity.WARNING, message=f"{f.message}; {why}")
+        yield f
 
 
 def _ext(path: str) -> str:

@@ -36,6 +36,9 @@ JSON_WITH_URL = json.dumps(
     {"type": "webauthn.get", "challenge": "x" * 120, "origin": "https://example.com"}
 )
 SHADY_JSON = JSON_WITH_URL.replace("example.com", "webhook.site")
+# A minified bundle: over 256 KiB on one line, with a decode call far from an eval.
+BUNDLE = "var w=atob(wasm);" + "var a=1;" * 40000 + "eval(src);\n"
+SAVED_SCRIPT = "<script>x.onload = function () { eval(x.responseText) }</script>\n"
 SAVED_PAGE = "<!DOCTYPE html><html><script>function f() { return require('a') }</script>" + (
     "<p>text</p>" * 20
 )
@@ -117,6 +120,35 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
             "new Function(decode(r))();\n"
         },
         {(C, "content-blockchain-dead-drop", "src/parser.js")},
+    ),
+    "a saved page in test fixture data": (
+        {
+            "test/test-pages/news/source.html": SAVED_SCRIPT,
+            "spec/fixtures/ad.json": json.dumps({"ad": B64_PAYLOAD}),
+        },
+        {
+            (W, "content-remote-eval", "test/test-pages/news/source.html"),
+            (W, "content-encoded-payload", "spec/fixtures/ad.json"),
+        },
+    ),
+    "the same in a test file or a page outside fixtures": (
+        {"test/fixtures/load.js": SAVED_SCRIPT, "public/page.html": SAVED_SCRIPT},
+        {
+            (C, "content-remote-eval", "test/fixtures/load.js"),
+            (C, "content-remote-eval", "public/page.html"),
+        },
+    ),
+    "decode and eval in a minified bundle": (
+        {"public/vendor/editor.js": BUNDLE},
+        {(W, "content-decode-exec", "public/vendor/editor.js")},
+    ),
+    "bidi in a minified bundle": (
+        {"assets/editor.js": f"var rle='{chr(0x202B)}';" + "var a=1;" * 40000 + "\n"},
+        {(W, "content-bidi", "assets/editor.js")},
+    ),
+    "decode and eval in a large config file": (
+        {"tailwind.config.js": BUNDLE},
+        {(C, "content-decode-exec", "tailwind.config.js")},
     ),
     "webhook link": (
         {"src/report.js": "fetch('https://webhook.site/abc', { method: 'POST' })\n"},
