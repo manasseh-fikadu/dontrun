@@ -472,7 +472,7 @@ What to do: Read what the URL serves without running it, or remove the line.
 
 Code that runs what it fetched. Severity: critical or warning.
 
-eval, new Function or exec applied to an HTTP response runs code the server picks. Contagious Interview lures fetch from a fake API, often in an error handler. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
+eval, new Function or exec applied to an HTTP response runs code the server picks. Contagious Interview lures fetch from a fake API, often in an error handler. Running `req.body` or `request.body` is a warning, since a dev server that runs code a client posts only does so once someone starts it. `document.body` is the page's own DOM and doesn't count. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Don't run the project.
 
@@ -512,7 +512,7 @@ What to do: Scroll the line, or search the file for long runs of spaces.
 
 Bidirectional control characters in code. Severity: critical or warning.
 
-These make code display differently from how it runs (Trojan Source, CVE-2021-42574). It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`. It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more whose lines average 500 characters or more.
+These make code display differently from how it runs (Trojan Source, CVE-2021-42574). Trojan Source lines leave an override or isolate open to the end of the line. When every one on a line is closed on that line, as in a test string, it's a warning. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`. It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more whose lines average 500 characters or more.
 
 What to do: Remove the characters and reread the line.
 
@@ -520,7 +520,7 @@ What to do: Remove the characters and reread the line.
 
 An encoded PowerShell command or download cradle. Severity: critical or warning.
 
-An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or downloaded code. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
+An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or downloaded code. The official Chocolatey installer command, which downloads chocolatey.org/install.ps1, is a warning. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Decode it and read it.
 

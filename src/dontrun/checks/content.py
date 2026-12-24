@@ -94,7 +94,8 @@ _DOWNLOAD_EXEC = re.compile(
     re.IGNORECASE,
 )
 _REMOTE_EVAL = re.compile(
-    r"\b(eval|Function)\s*\(\s*(await\s+)?[\w$.\[\]'\"]{0,60}\.(data|body|responseText)\b"
+    r"\b(eval|Function)\s*\(\s*(await\s+)?(?P<obj>[\w$.\[\]'\"]{0,60})"
+    r"\.(?P<attr>data|body|responseText)\b"
     r"|\.then\(\s*(eval|Function)\s*\)"
     r"|(?<![.\w])(exec|eval)\s*\([^)\n]{0,80}\b(requests\.(get|post)|urlopen|httpx\.(get|post))\b"
 )
@@ -351,15 +352,7 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
             m.start(),
         )
 
-    if (m := _REMOTE_EVAL.search(text)) is not None:
-        yield _finding(
-            Severity.CRITICAL,
-            "content-remote-eval",
-            path,
-            "runs code it fetched over the network",
-            text,
-            m.start(),
-        )
+    yield from _remote_eval(path, text)
 
     yield from _decode_exec(path, text)
     yield from _encoded_payload(path, text)
@@ -393,27 +386,9 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
             make_snippet(hidden),
         )
 
-    bidi_applies = kind != "other" or path.endswith((".json", ".jsonc"))
-    if bidi_applies and (m := _BIDI.search(text)) is not None:
-        yield _finding(
-            Severity.CRITICAL,
-            "content-bidi",
-            path,
-            f"has the bidirectional control character U+{ord(m.group(0)):04X}, which makes "
-            "code display differently from how it runs",
-            text,
-            m.start(),
-        )
-
-    if (m := _POWERSHELL.search(text)) is not None:
-        yield _finding(
-            Severity.CRITICAL,
-            "content-powershell-cradle",
-            path,
-            "runs an encoded or downloaded PowerShell command",
-            text,
-            m.start(),
-        )
+    if kind != "other" or path.endswith((".json", ".jsonc")):
+        yield from _bidi(path, text)
+    yield from _powershell(path, text)
 
     m = _REVERSE_SHELL.search(text)
     if m is None and _PY_SOCKET_SHELL[0].search(text):
@@ -498,6 +473,133 @@ _NEAR = 5  # critical: the decoded text is run right away
 _FAR = 20  # warning: further apart, the two are usually unrelated
 _LITERAL_ARG = re.compile(r"""\s*b?['"]([A-Za-z0-9+/]{8,}={0,2})['"]""")
 _FETCH_CALL = re.compile(r"\b(axios(\.\w+)?|fetch|https?\.get|request)\s*\(")
+
+
+def _remote_eval(path: str, text: str) -> Iterator[Finding]:
+    warning: re.Match[str] | None = None
+    for m in _REMOTE_EVAL.finditer(text):
+        if m.group("attr") == "body":
+            owner = m.group("obj").rsplit(".", 1)[-1]
+            if owner == "document":
+                continue  # the page's own DOM, not a response
+            if owner in ("req", "request"):
+                # Code sent in a request, as a dev server or a web shell runs it.
+                warning = warning or m
+                continue
+        yield _finding(
+            Severity.CRITICAL,
+            "content-remote-eval",
+            path,
+            "runs code it fetched over the network",
+            text,
+            m.start(),
+        )
+        return
+    if warning is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-remote-eval",
+            path,
+            "runs code sent in an HTTP request, if someone starts this server",
+            text,
+            warning.start(),
+        )
+
+
+_BIDI_EMBED = frozenset("\u202a\u202b\u202d\u202e")  # LRE, RLE, LRO, RLO
+_BIDI_ISOLATE = frozenset("\u2066\u2067\u2068")  # LRI, RLI, FSI
+
+
+def _bidi(path: str, text: str) -> Iterator[Finding]:
+    """Critical when a line leaves a bidi control open, a warning when all close."""
+    first: re.Match[str] | None = None
+    pos = 0
+    while (m := _BIDI.search(text, pos)) is not None:
+        start = text.rfind("\n", 0, m.start()) + 1
+        end = text.find("\n", m.start())
+        end = len(text) if end == -1 else end
+        if not _bidi_closed(_BIDI.findall(text, start, end)):
+            yield _finding(
+                Severity.CRITICAL,
+                "content-bidi",
+                path,
+                f"has the bidirectional control character U+{ord(m.group(0)):04X}, which makes "
+                "code display differently from how it runs",
+                text,
+                m.start(),
+            )
+            return
+        first = first or m
+        pos = end + 1
+    if first is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-bidi",
+            path,
+            f"has the bidirectional control character U+{ord(first.group(0)):04X}; every one "
+            "on the line is closed on the same line, as in test strings",
+            text,
+            first.start(),
+        )
+
+
+def _bidi_closed(chars: list[str]) -> bool:
+    """Whether every embedding, override and isolate in one line is closed in it.
+
+    PDF closes an embedding or override, and PDI closes an isolate and anything
+    opened inside it. Trojan Source lines leave one open to the end of the line.
+    """
+    stack: list[str] = []
+    for c in chars:
+        if c in _BIDI_EMBED:
+            stack.append("e")
+        elif c in _BIDI_ISOLATE:
+            stack.append("i")
+        elif c == "\u202c":  # PDF
+            if not stack or stack[-1] != "e":
+                return False
+            stack.pop()
+        else:  # PDI
+            if "i" not in stack:
+                return False
+            while stack.pop() != "i":
+                pass
+    return not stack
+
+
+# The installer command from chocolatey.org. Someone who controls that site
+# could serve a payload, so it stays a warning rather than a skip.
+_CHOCOLATEY = re.compile(r"https://(community\.)?chocolatey\.org/install\.ps1", re.IGNORECASE)
+_ANY_URL = re.compile(r"https?://[^\s'\"()]+", re.IGNORECASE)
+
+
+def _powershell(path: str, text: str) -> Iterator[Finding]:
+    warning: re.Match[str] | None = None
+    for m in _POWERSHELL.finditer(text):
+        _, line = _line_at(text, m.start())
+        urls = _ANY_URL.findall(line)
+        encoded = m.group(1) is not None
+        if not encoded and urls and all(_CHOCOLATEY.fullmatch(u) for u in urls):
+            warning = warning or m
+            continue
+        yield _finding(
+            Severity.CRITICAL,
+            "content-powershell-cradle",
+            path,
+            "runs an encoded or downloaded PowerShell command",
+            text,
+            m.start(),
+        )
+        return
+    if warning is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-powershell-cradle",
+            path,
+            "downloads and runs the official Chocolatey installer",
+            text,
+            warning.start(),
+        )
 
 
 def _decode_exec(path: str, text: str) -> Iterator[Finding]:

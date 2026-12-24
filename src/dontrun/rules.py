@@ -446,8 +446,10 @@ _RULES: tuple[Rule, ...] = (
         "content-remote-eval", "Content", CW,
         "Code that runs what it fetched",
         "eval, new Function or exec applied to an HTTP response runs code the server picks. "
-        "Contagious Interview lures fetch from a fake API, often in an error handler."
-        + _FIXTURE,
+        "Contagious Interview lures fetch from a fake API, often in an error handler. Running "
+        "`req.body` or `request.body` is a warning, since a dev server that runs code a client "
+        "posts only does so once someone starts it. `document.body` is the page's own DOM and "
+        "doesn't count." + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(
@@ -485,7 +487,9 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "content-bidi", "Content", CW,
         "Bidirectional control characters in code",
-        "These make code display differently from how it runs (Trojan Source, CVE-2021-42574)."
+        "These make code display differently from how it runs (Trojan Source, CVE-2021-42574). "
+        "Trojan Source lines leave an override or isolate open to the end of the line. When "
+        "every one on a line is closed on that line, as in a test string, it's a warning."
         + _FIXTURE
         + _BUNDLE,
         "Remove the characters and reread the line.",
@@ -494,7 +498,8 @@ _RULES: tuple[Rule, ...] = (
         "content-powershell-cradle", "Content", CW,
         "An encoded PowerShell command or download cradle",
         "An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or "
-        "downloaded code." + _FIXTURE,
+        "downloaded code. The official Chocolatey installer command, which downloads "
+        "chocolatey.org/install.ps1, is a warning." + _FIXTURE,
         "Decode it and read it.",
     ),
     Rule(
