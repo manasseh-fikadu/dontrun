@@ -119,6 +119,7 @@ HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     ),
     "optional and peer dependencies": (
         {
+            "package.json": json.dumps({"workspaces": ["a", "b"]}),
             "a/package.json": pkg("optionalDependencies", {"evil-pkg": "*"}),
             "b/package.json": pkg("peerDependencies", {"evil-pkg": ">=1"}),
         },
@@ -387,3 +388,152 @@ def test_bundled_list_checks_versions_of_a_hijacked_package(
     assert scan_json(bad)[0] == 2
     assert scan_json(good)[0] == 0
     assert scan_json(ranged)[0] == 0
+
+
+# Local dependencies never come from the registry, whatever their name.
+LOCAL_NPM_LOCK_V3 = json.dumps(
+    {
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"name": "app"},
+            "node_modules/evil-pkg": {"resolved": "deps/evil-pkg", "link": True},
+            "node_modules/@evil/plugin": {"version": "0.1.4", "resolved": "../plugin"},
+            "deps/evil-pkg": {"name": "evil-pkg", "version": "1.0.0"},
+        },
+    },
+    indent=2,
+)
+
+LOCAL_NPM_LOCK_V1 = json.dumps(
+    {"lockfileVersion": 1, "dependencies": {"evil-pkg": {"version": "file:deps/evil-pkg"}}},
+    indent=2,
+)
+
+LOCAL_YARN_V1 = """\
+"evil-pkg@file:./deps/evil-pkg":
+  version "1.0.0"
+"""
+
+LOCAL_YARN_BERRY = """\
+__metadata:
+  version: 8
+
+"evil-pkg@workspace:packages/evil-pkg":
+  version: 0.0.0-use.local
+  resolution: "evil-pkg@workspace:packages/evil-pkg"
+
+"@evil/plugin@portal:../plugin::locator=app%40workspace%3A.":
+  version: 0.0.0-use.local
+  resolution: "@evil/plugin@portal:../plugin::locator=app%40workspace%3A."
+"""
+
+LOCAL_PNPM_V9 = """\
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      evil-pkg:
+        specifier: file:deps/evil-pkg
+        version: file:deps/evil-pkg
+      '@evil/plugin':
+        specifier: link:../plugin
+        version: link:../plugin
+
+packages:
+  evil-pkg@file:deps/evil-pkg:
+    resolution: {directory: deps/evil-pkg, type: directory}
+"""
+
+LOCAL: dict[str, dict[str, str]] = {
+    "local specs in package.json": {
+        "package.json": pkg(
+            "dependencies",
+            {
+                "evil-pkg": "file:./deps/evil-pkg",
+                "@evil/plugin": "link:../plugin",
+                "hijacked-lib": "workspace:*",
+            },
+        ),
+        "deps/package.json": pkg("dependencies", {"evil-pkg": "portal:../evil-pkg"}),
+    },
+    "package-lock.json v3 link and relative resolved": {"package-lock.json": LOCAL_NPM_LOCK_V3},
+    "package-lock.json v1 file version": {"package-lock.json": LOCAL_NPM_LOCK_V1},
+    "yarn.lock v1 file descriptor": {"yarn.lock": LOCAL_YARN_V1},
+    "yarn.lock berry workspace and portal": {"yarn.lock": LOCAL_YARN_BERRY},
+    "pnpm-lock.yaml file and link": {"pnpm-lock.yaml": LOCAL_PNPM_V9},
+    "Unity package manifest": {
+        "package/package.json": json.dumps(
+            {"name": "com.example.tool", "unity": "2022.3", "dependencies": {"evil-pkg": "1.0.0"}}
+        ),
+    },
+}
+
+
+@pytest.mark.parametrize("case", LOCAL)
+def test_local_dependencies_are_skipped(case: str, tmp_path: Path, scan_json: Scan) -> None:
+    code, report = scan_json(write_files(tmp_path, {"README.md": "# demo\n", **LOCAL[case]}))
+
+    assert code == 0, report["findings"]
+
+
+REGISTRY_NEXT_TO_LOCAL: dict[str, tuple[dict[str, str], str]] = {
+    "package.json": (
+        {
+            "package.json": json.dumps(
+                {
+                    "workspaces": ["web"],
+                    "dependencies": {"evil-pkg": "file:./deps/evil-pkg"},
+                },
+                indent=2,
+            ),
+            "web/package.json": pkg("dependencies", {"evil-pkg": "^1.0.0"}),
+        },
+        "web/package.json",
+    ),
+    "package-lock.json v3": (
+        {
+            "package-lock.json": LOCAL_NPM_LOCK_V3.replace(
+                '"deps/evil-pkg": {',
+                '"node_modules/zod/node_modules/evil-pkg": {"version": "1.0.3"},\n'
+                '    "deps/evil-pkg": {',
+            )
+        },
+        "package-lock.json",
+    ),
+    "yarn.lock v1": (
+        {"yarn.lock": LOCAL_YARN_V1 + "\n" + YARN_V1.split("\n\n\n", 1)[1]},
+        "yarn.lock",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", REGISTRY_NEXT_TO_LOCAL)
+def test_registry_dependency_next_to_a_local_one_is_flagged(
+    case: str, tmp_path: Path, scan_json: Scan
+) -> None:
+    files, flagged = REGISTRY_NEXT_TO_LOCAL[case]
+    _, report = scan_json(write_files(tmp_path, files))
+
+    assert rules(report) == {(C, RULE, flagged)}
+
+
+@pytest.mark.parametrize(
+    ("folder", "severity"),
+    [
+        ("examples/wasm_fetch", "warning"),
+        ("packaging/npm", "warning"),
+        ("backend", C),
+        ("apps/client", C),
+    ],
+)
+def test_unreached_lockfile_is_a_warning(
+    folder: str, severity: str, tmp_path: Path, scan_json: Scan
+) -> None:
+    files = {"README.md": "# demo\n", f"{folder}/package-lock.json": NPM_LOCK_V3}
+    _, report = scan_json(write_files(tmp_path, files))
+
+    (finding,) = report["findings"]
+    assert (finding["severity"], finding["rule_id"]) == (severity, RULE)
+    if severity == "warning":
+        assert f"inside {folder}/" in finding["message"]

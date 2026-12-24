@@ -44,9 +44,9 @@ class Reach:
         self.npm = _npm_reach(tree, self.roots)
 
     def npm_reaches(self, path: str) -> bool:
-        """True when `npm install` at a project root runs this package.json."""
+        """True when `npm install` at a project root reads this package.json or lockfile."""
         folder = _folder(path)
-        return folder in self.npm or _in_app_dir(folder, self.roots)
+        return folder in self.npm or folder in self.roots or _in_app_dir(folder, self.roots)
 
     def pip_reaches(self, path: str) -> bool:
         """True when `pip install .` at a project root runs this file."""

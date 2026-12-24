@@ -306,7 +306,7 @@ _RULES: tuple[Rule, ...] = (
         "Read it, or install with `--ignore-pnpmfile`.",
     ),
     Rule(
-        "known-malicious-package", "JavaScript", C,
+        "known-malicious-package", "JavaScript", CW,
         "A dependency the GitHub Advisory Database lists as npm malware",
         "The project itself can look harmless while a server file or a build config imports "
         "a package whose only purpose is to run the attacker's code. dontrun checks "
@@ -319,7 +319,11 @@ _RULES: tuple[Rule, ...] = (
         "scoped package is skipped when the project serves its scope from another registry: "
         "a .npmrc, .yarnrc or .yarnrc.yml in the project maps the scope to a host other than "
         "registry.npmjs.org, or the lockfile downloads it from one. npmrc-registry still "
-        "reports that registry. The copy is as old as your dontrun release, so newer malware "
+        "reports that registry. Local dependencies (file:, link:, workspace: and portal: "
+        "specs, and lockfile entries that resolve to a path) and Unity package manifests, "
+        "which have a top-level unity field, are skipped. In a folder that an install at the "
+        "project root doesn't reach, the finding is a warning, except under folders such as "
+        "backend or client. The copy is as old as your dontrun release, so newer malware "
         "isn't on it. "
         "Advisory data: GitHub Advisory Database, CC-BY-4.0.",
         "Don't install the project's dependencies or run any of its scripts. Look up the "
