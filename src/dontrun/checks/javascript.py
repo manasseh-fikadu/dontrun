@@ -54,20 +54,14 @@ _NPMRC_EXEC = {
 
 def check(tree: FileTree) -> Iterator[Finding]:
     reach = Reach(tree)
-    node_modules_reported: set[str] = set()
+    # node_modules roots per project root, reported once each below.
+    shipped: dict[str, list[str]] = {}
     for path in tree.entries:
         nm = _node_modules_root(path)
         if nm is not None:
-            if nm not in node_modules_reported:
-                node_modules_reported.add(nm)
-                yield Finding(
-                    Severity.WARNING,
-                    "node-modules-shipped",
-                    nm,
-                    "the project ships installed packages. dontrun doesn't scan them, and "
-                    "npm start or npm test would run them as-is. Delete the folder and "
-                    "install fresh.",
-                )
+            found = shipped.setdefault(reach.root_of(nm), [])
+            if nm not in found:
+                found.append(nm)
             continue
         name = basename(path)
         if name == "package.json":
@@ -85,6 +79,32 @@ def check(tree: FileTree) -> Iterator[Finding]:
                 path,
                 "pnpm loads this file and runs its hooks on every pnpm install",
             )
+    yield from _node_modules_findings(shipped)
+
+
+def _node_modules_findings(shipped: dict[str, list[str]]) -> Iterator[Finding]:
+    """One finding per project. Test fixtures can hold hundreds of these folders.
+
+    Folders under test paths are counted too: dontrun never scans inside
+    node_modules, so this finding is the only sign that unscanned code is there.
+    """
+    for folders in shipped.values():
+        folders.sort(key=lambda f: (f.count("/"), f))
+        many = len(folders) > 1
+        yield Finding(
+            Severity.WARNING,
+            "node-modules-shipped",
+            folders[0],
+            (
+                f"the project ships installed packages in {len(folders)} node_modules "
+                "folders, this one first"
+                if many
+                else "the project ships installed packages"
+            )
+            + ". dontrun doesn't scan them, and npm start or npm test would run them as-is. "
+            + ("Delete the folders" if many else "Delete the folder")
+            + " and install fresh.",
+        )
 
 
 def _node_modules_root(path: str) -> str | None:

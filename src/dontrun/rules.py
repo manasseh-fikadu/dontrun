@@ -325,7 +325,7 @@ _RULES: tuple[Rule, ...] = (
         "node-modules-shipped", "JavaScript", W,
         "Installed packages shipped with the project",
         "dontrun doesn't scan node_modules, and npm start or npm test would run the shipped "
-        "copies as they are.",
+        "copies as they are. Reported once per project, with the number of folders.",
         "Delete node_modules and install fresh.",
     ),
     # ---- Python

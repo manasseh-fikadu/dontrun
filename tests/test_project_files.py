@@ -349,3 +349,27 @@ def test_vendored_install_scripts_are_not_reported_one_by_one(
     _, report = scan_json(write_files(tmp_path, files))
 
     assert rules(report) == {(W, "node-modules-shipped", "web/node_modules")}
+
+
+def test_node_modules_reported_once_per_project(tmp_path: Path, scan_json: Scan) -> None:
+    files = {
+        "README.md": "# demo\n",
+        "node_modules/a/index.js": "",
+        **{f"test/fixtures/case{i}/node_modules/b/index.js": "" for i in range(5)},
+    }
+    _, report = scan_json(write_files(tmp_path, files))
+
+    (finding,) = report["findings"]
+    assert (finding["severity"], finding["rule_id"], finding["path"]) == (
+        W,
+        "node-modules-shipped",
+        "node_modules",
+    )
+    assert "6 node_modules folders" in finding["message"]
+
+
+def test_node_modules_in_test_folders_still_reported(tmp_path: Path, scan_json: Scan) -> None:
+    files = {"README.md": "# demo\n", "tests/fixtures/node_modules/x/index.js": ""}
+    _, report = scan_json(write_files(tmp_path, files))
+
+    assert rules(report) == {(W, "node-modules-shipped", "tests/fixtures/node_modules")}

@@ -322,7 +322,7 @@ What to do: Don't install the project's dependencies or run any of its scripts. 
 
 Installed packages shipped with the project. Severity: warning.
 
-dontrun doesn't scan node_modules, and npm start or npm test would run the shipped copies as they are.
+dontrun doesn't scan node_modules, and npm start or npm test would run the shipped copies as they are. Reported once per project, with the number of folders.
 
 What to do: Delete node_modules and install fresh.
 
