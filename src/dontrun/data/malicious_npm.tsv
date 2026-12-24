@@ -1,7 +1,7 @@
 # npm packages that the GitHub Advisory Database lists as malware.
 # Source: https://github.com/advisories?query=type%3Amalware+ecosystem%3Anpm
 # Data from the GitHub Advisory Database (https://github.com/advisories), licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). dontrun keeps only the package name, the affected versions, the advisory id and the publish date of each npm malware advisory, and merges advisories by package name.
-# Fetched on 2026-12-23: 113515 advisories, 111968 packages.
+# Fetched on 2026-12-24: 113542 advisories, 111976 packages.
 # Rebuilt by scripts/update_malicious_packages.py. Columns, separated by tabs:
 # package name; advisory ids without the GHSA- prefix, separated by commas;
 # the latest advisory's publish date; and the malicious versions, either *
@@ -2431,7 +2431,7 @@
 @cygnus-dao/core	xvg5-r28q-w3wm	2026-11-16	*
 @cygnus-finance/sdk	c644-r8pf-rm6g	2026-11-16	*
 @cygnusfi/sdk	4457-ccp3-7jpx	2026-11-16	*
-@cynb666/taffy-ver	8p3v-m52w-32qj	2026-12-22	= 1.0.10|= 1.0.8|= 1.0.9
+@cynb666/taffy-ver	8p3v-m52w-32qj	2026-12-22	= 1.0.10|= 1.0.20|= 1.0.8|= 1.0.9
 @d0ug_dc_1/fulfillment-cuprum-auth-widget	842g-8x52-c592	2026-12-07	= 0.0.1
 @dadaai/common	f6r4-pq37-9p6g	2026-12-08	*
 @daffaadev/baileys	9pfx-85jw-rjjj	2026-11-10	= 1.0.1
@@ -2462,6 +2462,7 @@
 @dbk-legacy/muster	q4vg-pmfw-qc64	2022-11-10	*
 @dbk-legacy/roster-modules-ebanking	49x3-9q8f-f552	2022-11-10	*
 @dbtw/mfe-gateway	3p39-9jw2-hc7r	2025-06-04	*
+@dcdavidev/thehouse-win32-x64	rf2j-px52-5wjx	2026-12-23	= 2.9.1
 @dcl-regenesislabs/bevy-headless-server-darwin-x64	ff67-9mcm-2ffq	2026-12-14	= 0.1.0-48874191413.commit-71e7f19|= 0.1.0-49136094955.commit-93b7eef|= 0.1.0-49156024318.commit-b9e6273
 @dcloude/baileys	97ff-p4fw-9xpj,f7pg-gxvp-q85w	2026-12-14	*
 @ddh-libraries/analytics	97fp-9qxq-4pmw	2026-07-27	= 99.0.0
@@ -4194,6 +4195,7 @@
 @internal-infra/core-sso-bridge	67rg-vhjj-qrqq	2026-05-05	*
 @inventashif/workspace-1	j49r-qv84-rfxr	2023-11-06	*
 @investnext/fetlife-assets	vrm6-gqwf-2289	2022-06-20	*
+@invulnerabile/baileys	gw7q-q6vp-4mpx	2026-12-24	= 1.0.0
 @iobandamwer/cache-helper	j83w-xhgf-7m58	2026-10-26	= 0.0.0-stage|= 1.0.2|= 1.0.3|= 1.0.4|= 1.0.5|= 1.0.6|= 1.0.7|= 1.0.8|= 1.0.9|= 1.1.0|= 1.1.1|= 1.1.2|= 1.1.3
 @iobandamwer/native-helper	g457-v22r-g8j3	2026-10-26	*
 @iobeya/spa-auth	qjh8-96ph-q57w	2026-06-11	*
@@ -4262,7 +4264,7 @@
 @johndeere-tech/helios-mat-styles	62j5-23j6-9gwc	2025-05-07	*
 @johndeere-tech/helios-ng-components	6w7w-2f29-6rh9	2025-05-07	*
 @johndeere-tech/helios-styles	jvgc-w463-8m47	2025-05-07	*
-@johnruff215-dev/solana-wallet-tracker	w48h-24q2-rjqx	2026-11-02	*
+@johnruff215-dev/solana-wallet-tracker	pv96-mh9f-g53v,w48h-24q2-rjqx	2026-12-23	*
 @johntaohunter/forge-jsx	v9x2-2qjf-q7qp	2026-06-11	*
 @jojoxyz/condemnedforce-baileys	5j7f-gr36-g6pq,9hqm-fc7g-6425	2026-10-12	*
 @joshcyber123/frontend-logger	5qjr-8r7h-9jw3	2025-05-07	*
@@ -5245,7 +5247,7 @@
 @nosinovacao/nosid-mfe-common	3xxx-vrmx-pg3x	2026-01-06	*
 @not-nemo/crypto-tracker	hv5v-f7p3-36rp	2026-05-27	*
 @nothingfu/test	h5wm-rvrr-cq82	2022-06-20	*
-@notrainer/nobtrainer-sdk	8cq9-2c2q-58ww	2026-11-02	*
+@notrainer/nobtrainer-sdk	23q5-m4gh-xvv5,8cq9-2c2q-58ww	2026-12-23	*
 @notrainers/nobtrainer-sdk	49w9-gcx6-2wfh	2025-12-08	*
 @noventrix/dynamic-schema-normalizer	gcvp-74gx-99fq	2026-11-26	*
 @noxleyss/baileys	fvp5-5pm3-p4pj	2026-09-30	= 1.1.10
@@ -7642,7 +7644,7 @@
 @xz-bails/baileys	2hp7-6vj3-6g6f,h4ch-q5x4-x2j7	2026-12-01	*
 @xzips/baileys	37xf-m3c9-665q,jcm4-2hvq-f4jp	2026-12-21	*
 @xzips/baileyz	qgq4-mr37-3cph,vg6f-4w53-vjq6	2026-12-21	*
-@xzipss/baileys	qpvq-hcp2-hv96	2026-12-22	= 1.0.0
+@xzipss/baileys	97vc-v8xc-g89f,qpvq-hcp2-hv96	2026-12-23	*
 @xzvbailss/baileys	4hv9-79qp-g8gc,grg7-4c3w-pv5j	2026-11-16	*
 @xzvbailss/xz-protect	wfqw-vmc4-vv5j	2026-11-16	*
 @xzvbailss/xzgateway	jggq-cwwj-m26g	2026-11-16	*
@@ -15884,7 +15886,7 @@ agent-configurator	36cg-854w-r7gh	2025-07-15	*
 agent-core	grvh-43v5-9658	2023-01-10	*
 agent-dispatcher	4929-5wmj-22px	2026-08-31	= 99.0.9
 agent-framework-web	38xq-wv4f-8xh9	2026-08-31	= 9.9.9
-agent-free	7r6p-r7pv-prmg	2026-09-07	*
+agent-free	7r6p-r7pv-prmg,jx33-532g-92jj	2026-12-23	*
 agent-patterns	mwqp-gpcv-p7m2	2026-08-31	>= 55.3.1
 agent-scheduler	v72j-gxvp-3x7v	2026-08-31	= 0.0.1
 agent-starter	ccgx-jhjh-rxw8	2026-08-31	= 0.0.1
@@ -37030,7 +37032,7 @@ codeanalysis-common	hgg8-3q3p-22f5	2026-09-04	= 1.0.1|= 1.0.2
 codebarrel	8wh8-757x-f36q	2025-03-12	*
 codebase-utilites	gx79-c2f6-mjvj	2026-11-23	*
 codebird-js	344f-gcvr-2wpw	2022-06-20	*
-codebuff-cli	jqhp-43jp-jpxp	2026-07-27	= 1.0.10|= 1.0.11|= 1.0.12|= 1.0.14|= 1.0.15|= 1.0.17|= 1.0.18|= 1.0.19|= 1.0.20|= 1.0.21|= 1.0.22|= 1.0.23|= 1.0.24|= 1.0.26|= 1.0.27|= 1.0.28|= 1.0.4|= 1.1.0|= 1.1.1|= 1.1.10|= 1.1.11|= 1.1.12|= 1.1.2|= 1.1.3|= 1.1.4|= 1.1.5|= 1.1.6|= 1.1.7|= 1.1.8
+codebuff-cli	jqhp-43jp-jpxp,x82r-vw2x-767r	2026-12-23	*
 codeceptjs-browserstack	5xvc-r5rf-hcvx	2023-02-02	*
 codecops	q7qv-qjgw-w35x	2025-07-15	*
 codecoverage-tools	whq8-724g-ph47	2026-09-04	= 1.0.1|= 1.0.2
@@ -94700,11 +94702,12 @@ landingpage-service	mhgg-gv4f-whxg	2025-12-31	*
 landsat-tiler	r5pc-843w-45w2	2025-05-16	*
 landsend	ccx9-3rmh-v36c	2026-09-17	*
 landslide	h79q-g4gj-82jv	2026-09-17	*
-lane-m-snackager-clean	8jvw-c8q3-jrrh	2026-12-10	= 1.0.0
-lane-m-snackager-clean2	x6xj-wc77-jg2w	2026-12-10	= 1.0.0
-lane-m-snackager-probe	38p8-6x8h-6hvw	2026-12-10	= 1.0.0|= 1.0.1
-lane-m2-probe-late	f2hx-x247-8rhj	2026-12-10	= 1.0.0
-lane-m2-snackager-probe	f7g6-gpcx-8r4v	2026-12-10	= 1.0.0
+lane-m-snackager-clean	8jvw-c8q3-jrrh,m7qj-jjq2-f352	2026-12-23	*
+lane-m-snackager-clean2	cfcf-pm7c-67pf,x6xj-wc77-jg2w	2026-12-23	*
+lane-m-snackager-probe	38p8-6x8h-6hvw,8p5g-2jx8-x9j8	2026-12-23	*
+lane-m-ws-be8706	5hcg-vc96-fxcf	2026-12-23	*
+lane-m2-probe-late	f2hx-x247-8rhj,w6g2-xchc-xq77	2026-12-23	*
+lane-m2-snackager-probe	2qqc-p8vh-g66q,f7g6-gpcx-8r4v	2026-12-23	*
 lang-codes	wfh5-5vcc-xmh5	2025-11-24	= 1.0.1|= 1.0.2
 lang-rep	972q-43qf-c9m5	2026-09-17	*
 langda-baien-zuopinji	8h5x-rcpc-fp94	2026-09-17	*
@@ -99580,6 +99583,7 @@ mystock-ui	47cr-gx66-vq6p	2024-11-27	*
 mytestnpmaskedrisec	4xcx-6p29-646r	2022-06-20	*
 myxl-core	4242-69wj-g373	2026-12-14	= 1.0.0|= 1.0.1|= 1.0.2|= 1.0.3|= 1.0.4|= 1.0.5|= 1.0.6|= 1.0.7
 mz-server	63pw-j9f4-gg3j	2022-06-20	*
+mzazibaileys	pqpg-737m-7q87	2026-12-24	= 2.3.0|= 2.3.1|= 2.3.2
 n-common-static-data	x7p3-mc39-jp2h	2023-10-02	*
 n-http-proxy	mv47-87fq-fw7j	2024-11-26	*
 n-hub	239m-qghj-2chf	2024-11-29	*
@@ -101127,8 +101131,8 @@ orbit-soap	6jhq-hhph-h59v	2025-11-24	= 0.43.13
 orbit-tracking	3jfr-r6f7-fm95	2022-06-20	*
 orbital-ledger	h2rf-g67x-4cw3	2025-10-09	*
 orbitplate	pmxp-c7fc-6cxr	2023-08-28	*
-orbitron-cli	4m89-qrv7-j3hv	2026-09-07	*
-orbitron-tui	q9gw-fmw5-2mwc	2026-09-07	*
+orbitron-cli	4m89-qrv7-j3hv,mfvx-x53p-mrpm	2026-12-23	*
+orbitron-tui	cx4f-xhjc-wpv6,q9gw-fmw5-2mwc	2026-12-23	*
 orca-website	6g2r-mqhw-mwqf	2026-07-27	= 1.0.0
 orchestration-node-common-errors	6944-qjj4-p4pp	2026-01-06	*
 orchestration-types	r99r-7j37-4xpf	2025-03-17	*
@@ -102367,7 +102371,7 @@ price-record	jxcf-6vv6-j6mm	2023-07-17	*
 price-scripping-js	54cm-q9wq-9442,j9wm-g3ph-vf3q	2026-11-09	*
 price_wrapper	c2c4-98f4-f34f	2025-07-08	*
 pricing-simulator-lib	9x69-fh32-rqh4	2025-07-15	*
-prime-coding-agent	cxgp-c3r5-8xhr	2026-09-07	*
+prime-coding-agent	8rc7-cm2r-2xgp,cxgp-c3r5-8xhr	2026-12-23	*
 prime-one-table	4x76-fxmf-c62v	2025-11-24	= 0.0.19
 primebeem-db	h78x-qfxq-8h87	2026-01-28	*
 primereact-sass-theme	gfxp-qxxc-973g	2025-06-04	*
@@ -102821,9 +102825,11 @@ quickswap-token-lists	3wr7-7xcq-457p	2025-11-24	= 1.0.3
 quickswap-v2-sdk	368p-3hrq-9frx	2025-11-24	= 2.0.1
 quickwinston	57c9-vqf7-cxmv,f9cw-mpvq-4wxx	2026-11-16	*
 quickwit-ui	g9cq-m7mh-qr44	2025-02-28	*
-quiet-lantern-741e	8mrp-r43m-c48h	2026-12-10	= 1.0.0
-quiet-lantern-b4f6	7fmw-hpv6-37hh	2026-12-10	= 1.0.0
-quiet-lantern-e9db	gqmx-c5rf-66gc	2026-12-10	= 1.0.0
+quiet-lantern-741e	8mrp-r43m-c48h,p483-fx22-3h75	2026-12-23	*
+quiet-lantern-a88c	92v7-9cq7-pjcw	2026-12-23	*
+quiet-lantern-ae19c5	49x2-mxjf-856f	2026-12-23	*
+quiet-lantern-b4f6	7fmw-hpv6-37hh,r7w7-6qc2-5rw4	2026-12-23	*
+quiet-lantern-e9db	cvpm-m95p-8g2v,gqmx-c5rf-66gc	2026-12-23	*
 quill-icons-park	c92w-2v84-7c79	2024-12-04	*
 quintoandar-jwt	9qqc-mc7m-94fr	2024-12-19	*
 quintoandar-logger	v545-5gxj-84x4	2024-12-19	*
@@ -102949,7 +102955,7 @@ rapidjson	p49c-w3m9-x6gf	2022-06-20	*
 rapidsearch	p52q-jhm3-m38v	2026-06-24	*
 rapper-wish	grwq-3w26-wqv9	2025-05-23	*
 raptor-library	67mc-jvh7-q64w	2024-12-19	*
-rapyd-client	r2rj-pp6r-42jc	2026-07-27	= 1.0.0
+rapyd-client	j2p6-333w-vpwg,r2rj-pp6r-42jc	2026-12-23	= 1.0.0
 rapyd-nodejs	4rp6-5vxg-6pqp	2025-04-03	*
 rarible-program-library	6pr5-85w3-fv7v	2024-12-17	*
 rasathanthram_2006_malayalam_1cddvdrip_xvid_ac3_51_sub_rmrmtorrent_link__jet	3jf8-8pq8-gp6c	2026-12-07	*
@@ -103802,6 +103808,7 @@ repelis-ver-the-park-2023-yyuuuyuuuyuu	q87f-xjqm-6cm5	2026-12-07	*
 repelis-ver-the-park-pelicula-completa-en-espanol-tryyytytytyt	x625-rfv4-8969	2026-12-07	*
 replaceable-media-recorder	j5wg-8hch-39cw	2024-10-09	*
 replicate-js	qfp4-ffv5-3xrg	2026-01-21	*
+replit-agent	4g63-ffv8-j9xh	2026-12-23	*
 replit-desktop-release-server	phpj-8554-2pwq	2025-10-29	*
 replit-extensions-react	73mh-39jf-p8c2	2024-01-11	*
 repo-typescript-config	767f-p685-mw32	2026-03-24	*
@@ -106638,7 +106645,7 @@ supun-ai	xmrh-94gc-c422	2026-12-21	*
 supun-bailey-vip	5397-3g9m-fvjf	2026-12-01	*
 supun-baileys	8pm4-268p-f52g	2026-02-03	*
 supun-baileyz	6c23-vhfh-xjpv,m4wc-wx5j-qw6w	2026-11-16	*
-supunfernando-baileys	6vxf-36jm-44c8	2026-12-22	= 0.0.16|= 0.0.17
+supunfernando-baileys	6vxf-36jm-44c8,vjxg-5m5g-7rq5	2026-12-23	*
 supunfernando-vip-baileys	c455-86ph-j4gx,q5f3-vfcp-3jc7	2026-12-21	*
 supunmd-bail	9wfg-j6pq-3c8f	2026-11-16	*
 supunmd-baileys	97v2-qjv7-9hcx,g54c-cvw3-h9f4	2026-12-01	*
@@ -107380,7 +107387,7 @@ test-evil-pkg-reverse	jrpv-6cgx-2chq	2024-11-11	*
 test-flow-1	4cwc-wpx2-j752	2026-08-20	*
 test-flow-entire6	34c9-jfcv-757f	2026-08-20	*
 test-flow-entire7	c7wg-wr5p-3pw9	2026-08-20	*
-test-forge-utils-helper	7h7w-9fhx-4c82	2026-12-22	= 1.0.4
+test-forge-utils-helper	7h7w-9fhx-4c82,v384-jxxm-qj8c	2026-12-23	*
 test-foundry-app	pgpr-q3gr-j9hq	2025-11-24	*
 test-free	c8qm-gc3v-wf39	2022-06-20	*
 test-generator-plugin	wmrc-qpvh-72wh	2024-11-27	*
@@ -107890,6 +107897,7 @@ tiny-model-update	7m8x-5j4f-qj6p	2026-01-05	*
 tiny-naturalsort	mqp5-9r9w-8hg4	2026-05-29	*
 tiny-pixel-beacon-helper	fhw8-r52m-2hj4	2026-12-16	= 1.0.0
 tiny-range-binarysearch	c7f9-pr6h-pgpc	2022-06-20	*
+tiny-redwood-ae19c5	rf83-2f8x-62v5	2026-12-23	*
 tiny-viewport-unit-calc	q9p4-hv94-cxpj	2026-10-05	= 1.0.0
 tinymask-js	993g-jhvm-h79j	2026-07-27	*
 tinyparrot	447m-j3q4-m529	2026-07-14	*
