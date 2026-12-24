@@ -847,15 +847,38 @@ def _is_code(plain: str) -> bool:
     return True
 
 
+# Image formats that browsers and image libraries open whatever the extension.
+_IMAGE_EXT = frozenset({".png", ".jpg", ".jpeg", ".gif", ".ico", ".bmp"})
+
+
+def _is_image(data: bytes) -> bool:
+    """Whether the bytes start like a PNG, JPEG, GIF, ICO, BMP or WebP image."""
+    if data.startswith((b"\x89PNG", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
+        return True
+    if data.startswith((b"\x00\x00\x01\x00", b"\x00\x00\x02\x00")):
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    # "BM" alone could start a line of code, so also need the four reserved
+    # header bytes, which are zero in real BMP files and can't be in source text.
+    return data[:2] == b"BM" and data[6:10] == b"\x00" * 4
+
+
 def _fake_type(path: str, data: bytes, ext: str) -> Iterator[Finding]:
     if data.startswith(_LFS_POINTER):
         return  # a Git LFS pointer, fetched later by git lfs
+    if ext in _IMAGE_EXT and _is_image(data):
+        # A JPEG named .png or a PNG named .ico is a real image either way.
+        # Fonts stay strict: a font loader doesn't accept another format.
+        return
     head = data[:4096]
     looks_text = b"\0" not in head
     text = head.decode("utf-8", errors="replace") if looks_text else ""
     code = looks_text and (
         _CODE_WORDS.search(text) or _MANGLED.search(text) or SUSPICIOUS.search(text)
     )
+    if looks_text and not code and len(data) < 64:
+        return  # a placeholder such as "x" or "png", too small to hold a payload
     yield Finding(
         Severity.CRITICAL if code else Severity.WARNING,
         "fake-file-type",

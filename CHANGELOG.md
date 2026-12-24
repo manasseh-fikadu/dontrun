@@ -33,6 +33,7 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 - `gitattributes-driver` treats `merge=ours` as known, and reports other drivers only when a file in the project defines them, such as a setup script that runs `git config diff.sql.textconv ...`.
 - `npm-install-script` and `npm-remote-dependency` skip warnings in a test-folder package.json that no workspace includes. A script that would be critical at the root still shows, as a warning.
 - `vscode-task-folder-open` now reports the line of the task's command, or of its osx, linux or windows command, instead of its label. When the command is a bare program such as `node` and an arg looks like a payload, it reports that arg's line. A folder-open task that only has `dependsOn` reports the command of the task it runs.
+- `fake-file-type` no longer reports a real image saved under another image extension, such as a JPEG named `.png` or a PNG named `.ico`, or a text file under 64 bytes with no code words. A font file must still hold a font.
 
 ## [0.2.0] - 2026-12-23
 

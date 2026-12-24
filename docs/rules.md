@@ -560,7 +560,7 @@ What to do: Check what the address serves.
 
 A font or image whose bytes don't match its extension. Severity: critical or warning.
 
-Lures hide JavaScript in files named like fonts, then load them with eval or require. Critical when the file is text that looks like code.
+Lures hide JavaScript in files named like fonts, then load them with eval or require. Critical when the file is text that looks like code. A real image saved under another image extension, such as a JPEG named .png, isn't reported, and neither is a text file under 64 bytes with no code in it.
 
 What to do: Open it as text. A real font or image starts with its format's signature.
 

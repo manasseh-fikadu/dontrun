@@ -25,6 +25,8 @@ PAYLOAD_JS = (
 )
 B64_PAYLOAD = base64.b64encode(PAYLOAD_JS.encode()).decode()
 BIDI = chr(0x202E)
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+JPEG = b"\xff\xd8\xff\xe1\0\x18Exif\0\0" + b"\0" * 32
 
 
 def b64(text: str) -> str:
@@ -244,6 +246,22 @@ HOSTILE: dict[str, tuple[dict[str, str | bytes], set[tuple[str, str, str]]]] = {
         {"assets/logo.png": b"\x7fELF\x02\x01\x01\0" + b"\0" * 64},
         {(W, "fake-file-type", "assets/logo.png")},
     ),
+    "image saved as a font": (
+        {"public/fonts/a.woff2": JPEG},
+        {(W, "fake-file-type", "public/fonts/a.woff2")},
+    ),
+    "code that starts with BM named as an image": (
+        {"assets/logo.png": "BM=1;" + PAYLOAD_JS},
+        {(C, "fake-file-type", "assets/logo.png")},
+    ),
+    "tiny fake font with a code word": (
+        {"public/fonts/a.woff2": "eval(atob(x))"},
+        {(C, "fake-file-type", "public/fonts/a.woff2")},
+    ),
+    "text image of 64 bytes or more": (
+        {"assets/logo.png": "not an image " * 5},
+        {(W, "fake-file-type", "assets/logo.png")},
+    ),
 }
 
 
@@ -265,7 +283,7 @@ def test_hostile(case: str, tmp_path: Path, scan_json: Scan) -> None:
     assert code == (2 if any(s == C for s, _, _ in expected) else 1)
 
 
-HARMLESS: dict[str, dict[str, str]] = {
+HARMLESS: dict[str, dict[str, str | bytes]] = {
     "installer in a README": {"README.md": "curl -fsSL https://example.com/i.sh | sh\n"},
     "indicator in a write-up": {"docs/incident.md": f"The lure used {BAD_DOMAIN}.\n"},
     "eval in a minified bundle": {"dist/app.min.js": "eval(atob(x));" + "a" * 3000},
@@ -331,6 +349,14 @@ HARMLESS: dict[str, dict[str, str]] = {
         "assets/hero.png": "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 10\n",
     },
     "real woff2 header": {"public/fonts/a.woff2": "wOF2" + "x" * 20},
+    "JPEG saved as .png": {"archive/group.png": JPEG},
+    "PNG saved as .ico": {"public/favicon.ico": PNG},
+    "GIF saved as .ico": {"public/favicon.ico": b"GIF89a" + b"\0" * 32},
+    "BMP saved as .png": {"img/a.png": b"BM" + b"\x36\x10\0\0" + b"\0" * 4 + b"\x36\0\0\0"},
+    "WebP saved as .png": {"img/wide.png": b"RIFF\x24\0\0\0WEBPVP8 " + b"\0" * 32},
+    "PNG saved as .jpg": {"img/sponsor.jpg": PNG},
+    "tiny placeholder named as an image": {"tests/loader/a.png": "png"},
+    "tiny placeholder named as a font": {"tests/loader/a.woff2": "x\n"},
 }
 
 
