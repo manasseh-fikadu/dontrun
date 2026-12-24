@@ -1,6 +1,6 @@
 [project]
 name = "dontrun"
-version = "0.2.0"
+version = "0.3.0"
 description = "Find code that runs on its own in a folder or zip, without running it"
 readme = "README.md"
 license = "Apache-2.0"
