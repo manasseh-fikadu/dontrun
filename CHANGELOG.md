@@ -10,6 +10,10 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 - `known-malicious-package`: a dependency in package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock or pnpm-lock.yaml that the GitHub Advisory Database lists as npm malware. The list ships with dontrun in `src/dontrun/data/malicious_npm.tsv`, so the scan stays offline, and `scripts/update_malicious_packages.py` rebuilds it. The list fetched on 2026-12-23 has 111,968 package names from 113,515 advisories. Names must match exactly, and where an advisory names only some versions, the version must match too. A scoped package is skipped when the project's `.npmrc`, `.yarnrc` or `.yarnrc.yml` maps its scope to a private registry, or its lockfile downloads it from one, because many listed scoped names are copies of company packages.
 
+### Changed
+
+- `content-encoded-payload` no longer reports base64 whose only code word is a URL, unless the URL is a raw IP address, a shady service or a known indicator. It also skips base64 inside a URL, such as a playground link, and base64 that decodes to an HTML or XML document, such as a recorded HTTP response.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

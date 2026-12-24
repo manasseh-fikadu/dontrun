@@ -488,7 +488,7 @@ What to do: Decode the string by hand and read it.
 
 A long base64 string that decodes to code. Severity: critical.
 
-Hiding code in base64 has no honest use in a source file.
+Hiding code in base64 has no honest use in a source file. A URL alone doesn't count as code unless it's a raw IP address, a shady service or a known indicator, since JSON and JWTs carry URLs all the time. Base64 inside a URL and base64 of an HTML or XML document are skipped.
 
 What to do: Decode it and read it.
 

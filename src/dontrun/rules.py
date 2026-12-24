@@ -449,7 +449,10 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "content-encoded-payload", "Content", C,
         "A long base64 string that decodes to code",
-        "Hiding code in base64 has no honest use in a source file.",
+        "Hiding code in base64 has no honest use in a source file. A URL alone doesn't count as "
+        "code unless it's a raw IP address, a shady service or a known indicator, "
+        "since JSON and JWTs carry URLs all the time. Base64 inside a URL and base64 of an HTML "
+        "or XML document are skipped.",
         "Decode it and read it.",
     ),
     Rule(

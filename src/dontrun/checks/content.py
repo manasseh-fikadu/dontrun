@@ -102,6 +102,7 @@ _PY_EXEC = re.compile(r"(?<![.\w])(exec|eval)\s*\(")
 _JS_DECODE = re.compile(r"\batob\s*\(|Buffer\s*\.\s*from\s*\([^)]*['\"]base64['\"]")
 _JS_EXEC = re.compile(r"\beval\s*\(|\bnew\s+Function\s*\(")
 _BASE64_BLOB = re.compile(r"(?<![A-Za-z0-9+/,])[A-Za-z0-9+/]{200,}={0,2}")
+_URL_STOPS = frozenset(" \t\r\n'\"`()<>")
 _CODE_WORDS = re.compile(
     r"\b(require|eval|exec|import|function|child_process|subprocess|powershell|curl|wget|"
     r"socket|process\.env)\b|/bin/(ba)?sh|https?://"
@@ -424,8 +425,11 @@ _URL = re.compile(r"\b(https?)://([^\s/'\"`:)]+)", re.IGNORECASE)
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "[::1]"})  # noqa: S104
 
 
-def _risky_url(line: str) -> str | None:
-    """Why a URL on this line is worth more than a warning, or None."""
+def _risky_url(line: str, plain_http: bool = True) -> str | None:
+    """Why a URL on this line is worth more than a warning, or None.
+
+    With `plain_http` false, plain HTTP to a remote host doesn't count.
+    """
     if _INDICATOR.search(line):
         return "a known indicator"
     if _STAGING.search(line):
@@ -440,7 +444,7 @@ def _risky_url(line: str) -> str | None:
         if address is not None and address.is_global:
             return "a raw public IP address"
         local = host.lower() in _LOCAL_HOSTS or (address is not None and not address.is_global)
-        if scheme.lower() == "http" and not local:
+        if plain_http and scheme.lower() == "http" and not local:
             return "plain HTTP"
     return None
 
@@ -472,6 +476,10 @@ def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
         before = text[max(0, m.start() - 40) : m.start()]
         if "base64," in before:
             continue  # a data: URI, usually an image or a source map
+        if "://" in _token_before(text, m.start()):
+            # Part of a URL, such as a playground link. Code that decodes and
+            # runs it still needs a decode call, which content-decode-exec checks.
+            continue
         blob = m.group(0)
         try:
             decoded = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
@@ -482,7 +490,7 @@ def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
         except UnicodeDecodeError:
             continue
         printable = sum(c.isprintable() or c in "\n\r\t" for c in plain)
-        if printable < 0.95 * len(plain) or not _CODE_WORDS.search(plain):
+        if printable < 0.95 * len(plain) or not _is_code(plain):
             continue
         yield _finding(
             Severity.CRITICAL,
@@ -494,6 +502,33 @@ def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
             plain,
         )
         return
+
+
+def _token_before(text: str, pos: int) -> str:
+    """The run of characters right before `pos` that could belong to one URL."""
+    start = pos
+    while start > 0 and pos - start < 2000 and text[start - 1] not in _URL_STOPS:
+        start -= 1
+    return text[start:pos]
+
+
+def _is_code(plain: str) -> bool:
+    """Whether decoded base64 text looks like code rather than data."""
+    head = plain.lstrip("\ufeff \t\r\n")[:20].lower()
+    if head.startswith(("<!doctype", "<html", "<?xml")):
+        # A saved page or an XML reply, as in recorded HTTP responses. A page
+        # only runs in a browser, and code that decodes it to run it still
+        # needs a decode call, which content-decode-exec checks.
+        return False
+    words = [w.group(0) for w in _CODE_WORDS.finditer(plain)]
+    if not words:
+        return False
+    if all(w.startswith("http") for w in words):
+        # JSON, XML and JWTs carry URLs all the time, and old pages still
+        # link over plain HTTP. A URL alone counts only when it is a known
+        # indicator, a staging path, a shady service or a raw public IP.
+        return _risky_url(plain, plain_http=False) is not None
+    return True
 
 
 def _fake_type(path: str, data: bytes, ext: str) -> Iterator[Finding]:
