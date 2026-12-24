@@ -91,9 +91,57 @@ def _outside(reach: Reach, path: str, findings: Iterator[Finding]) -> Iterator[F
         yield f
 
 
+# Functions that run a command, by module. PY_SUSPICIOUS catches them as
+# `subprocess.run(` or `os.system(`. These lists catch them after
+# `from subprocess import run`, `from os import *` or an alias.
+_RUNNERS: dict[str, frozenset[str]] = {
+    "subprocess": frozenset(
+        {"run", "call", "Popen", "check_call", "check_output", "getoutput", "getstatusoutput"}
+    ),
+    "os": frozenset(
+        {
+            "system", "popen", "execl", "execle", "execlp", "execlpe", "execv", "execve",
+            "execvp", "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv",
+            "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp", "startfile",
+        }
+    ),
+}  # fmt: skip
+
+_FROM_IMPORT = re.compile(
+    r"^[ \t]*from[ \t]+(subprocess|os)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^#\n]*))", re.MULTILINE
+)
+_MODULE_IMPORT = re.compile(r"^[ \t]*import[ \t]+([^#\n]+)", re.MULTILINE)
+
+
+def _runner_calls(text: str) -> re.Pattern[str] | None:
+    """A pattern for calls to command runners under the names this file imports them as."""
+    names: set[str] = set()
+    for module, listed, inline in _FROM_IMPORT.findall(text):
+        for part in (listed or inline).split(","):
+            words = part.split()
+            if not words:
+                continue
+            if words[0] == "*":
+                names.update(_RUNNERS[module])
+            elif words[0] in _RUNNERS[module]:
+                names.add(words[-1] if len(words) == 3 and words[1] == "as" else words[0])
+    for imported in _MODULE_IMPORT.findall(text):
+        for part in imported.split(","):
+            words = part.split()
+            if len(words) == 3 and words[1] == "as" and words[0] in _RUNNERS:
+                names.update(f"{words[2]}.{f}" for f in _RUNNERS[words[0]])
+    if not names:
+        return None
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<![\w.])(?<!def )({alternatives})\s*\(")
+
+
 def _suspicious_line(text: str) -> tuple[int, str] | None:
+    runners = _runner_calls(text)
     for number, line in enumerate(text.splitlines(), start=1):
-        if PY_SUSPICIOUS.search(line) and not line.lstrip().startswith("#"):
+        if line.lstrip().startswith("#"):
+            continue
+        if PY_SUSPICIOUS.search(line) or (runners is not None and runners.search(line)):
             return number, make_snippet(line)
     return None
 
