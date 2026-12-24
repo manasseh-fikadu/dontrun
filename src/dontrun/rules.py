@@ -561,8 +561,10 @@ _RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "fake-file-type", "Content", CW,
-        "A font or image whose bytes don't match its extension",
-        "Lures hide JavaScript in files named like fonts, then load them with eval or require. "
+        "A font, image or other asset whose bytes don't match its extension",
+        "Lures hide JavaScript in files named like fonts, images or 3D models, then load them with "
+        "eval or require. Checked for fonts, images, PDF, glTF models (.glb), WebAssembly, MP3, "
+        "MP4 and SVG. "
         "Critical when the file is text that looks like code, or hex or base64 text that decodes "
         "to code. A real image saved under another "
         "image extension, such as a JPEG named .png, isn't reported, and neither is a text file "

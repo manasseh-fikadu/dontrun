@@ -558,9 +558,9 @@ What to do: Check what the address serves.
 
 ### `fake-file-type`
 
-A font or image whose bytes don't match its extension. Severity: critical or warning.
+A font, image or other asset whose bytes don't match its extension. Severity: critical or warning.
 
-Lures hide JavaScript in files named like fonts, then load them with eval or require. Critical when the file is text that looks like code, or hex or base64 text that decodes to code. A real image saved under another image extension, such as a JPEG named .png, isn't reported, and neither is a text file under 64 bytes with no code in it.
+Lures hide JavaScript in files named like fonts, images or 3D models, then load them with eval or require. Checked for fonts, images, PDF, glTF models (.glb), WebAssembly, MP3, MP4 and SVG. Critical when the file is text that looks like code, or hex or base64 text that decodes to code. A real image saved under another image extension, such as a JPEG named .png, isn't reported, and neither is a text file under 64 bytes with no code in it.
 
 What to do: Open it as text. A real font or image starts with its format's signature.
 
