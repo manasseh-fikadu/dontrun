@@ -250,7 +250,7 @@ What to do: Delete the hook before starting the agent there.
 
 A script npm runs on npm install. Severity: critical or warning.
 
-preinstall, install and postinstall run as soon as you install dependencies, and are the most common npm malware trick. prepare usually just builds the package, so it's a warning unless it looks suspicious.
+preinstall, install and postinstall run as soon as you install dependencies, and are the most common npm malware trick. prepare usually just builds the package, so it's a warning unless it looks suspicious. A package.json that an install at the project root doesn't run (not the root, a workspace, a file: dependency or a folder such as backend or client) is a warning.
 
 What to do: Install with `npm install --ignore-scripts`, or read the script first.
 
@@ -332,7 +332,7 @@ What to do: Delete node_modules and install fresh.
 
 A setup.py. Severity: critical or warning.
 
-pip install runs setup.py as Python. It's critical when it runs commands, fetches or decodes code, or replaces install commands.
+pip install runs setup.py as Python. It's critical when it runs commands, fetches or decodes code, or replaces install commands with its own code. A cmdclass made only of known builders such as torch's BuildExtension is a warning. Outside the project root and folders such as backend or server, pip runs it only when someone installs in that folder, so it's a warning.
 
 What to do: Read it before installing.
 
@@ -362,9 +362,9 @@ What to do: Delete it unless you know why it's there.
 
 ### `pyproject-local-backend`
 
-A build backend inside the project. Severity: critical.
+A build backend inside the project. Severity: critical or warning.
 
-backend-path makes pip install run project code to build it.
+backend-path makes pip install run project code to build it. A warning outside the project root and folders such as backend or server.
 
 What to do: Read the backend before installing.
 
@@ -388,23 +388,23 @@ What to do: Check the URL.
 
 A hatch build hook. Severity: critical or warning.
 
-hatch runs build hooks, such as hatch_build.py, on pip install.
+hatch runs build hooks, such as hatch_build.py, on pip install. A warning outside the project root and folders such as backend or server.
 
 What to do: Read the hook before installing.
 
 ### `poetry-build-script`
 
-A poetry build script. Severity: critical.
+A poetry build script. Severity: critical or warning.
 
-poetry runs it on install and build.
+poetry runs it on install and build. A warning outside the project root and folders such as backend or server.
 
 What to do: Read the script before installing.
 
 ### `pdm-build-hook`
 
-A pdm_build.py. Severity: critical.
+A pdm_build.py. Severity: critical or warning.
 
-pdm runs its hooks on pip install.
+pdm runs its hooks on pip install. A warning outside the project root and folders such as backend or server.
 
 What to do: Read it before installing.
 

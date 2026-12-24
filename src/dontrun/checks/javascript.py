@@ -12,6 +12,7 @@ from dontrun.checks._common import (
     parent,
     parse_json,
 )
+from dontrun.checks._reach import Reach
 from dontrun.finding import Finding, Severity, make_snippet
 from dontrun.tree import FileTree, read_text
 
@@ -52,6 +53,7 @@ _NPMRC_EXEC = {
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    reach = Reach(tree)
     node_modules_reported: set[str] = set()
     for path in tree.entries:
         nm = _node_modules_root(path)
@@ -69,7 +71,7 @@ def check(tree: FileTree) -> Iterator[Finding]:
             continue
         name = basename(path)
         if name == "package.json":
-            yield from _package_json(tree, path)
+            yield from _package_json(tree, path, reach)
         elif name == ".npmrc":
             yield from _npmrc(tree, path)
         elif name in (".yarnrc.yml", ".yarnrc"):
@@ -92,7 +94,7 @@ def _node_modules_root(path: str) -> str | None:
     return None
 
 
-def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
+def _package_json(tree: FileTree, path: str, reach: Reach) -> Iterator[Finding]:
     text = read_text(tree, path)
     if text is None:
         return
@@ -100,6 +102,9 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
         pkg = as_dict(parse_json(text))
     except JsonError:
         return  # npm refuses to install from a broken package.json
+
+    reached = reach.npm_reaches(path)
+    where = "" if reached else _outside(path)
 
     scripts = {k: v for k, v in as_dict(pkg.get("scripts")).items() if isinstance(v, str)}
     for name in (*INSTALL_SCRIPTS, *BUILD_SCRIPTS):
@@ -115,10 +120,10 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
         else:
             severity = Severity.WARNING
         yield Finding(
-            severity,
+            severity if reached else Severity.WARNING,
             "npm-install-script",
             path,
-            f"npm runs the {name!r} script on npm install",
+            f"npm runs the {name!r} script on npm install{where}",
             find_line(text, f'"{name}"'),
             make_snippet(
                 script
@@ -133,7 +138,7 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
             Severity.WARNING,
             "npm-install-script",
             path,
-            "binding.gyp is present, so npm install runs node-gyp rebuild and compiles it",
+            "binding.gyp is present, so npm install runs node-gyp rebuild and compiles it" + where,
         )
 
     for field in _DEP_FIELDS:
@@ -150,6 +155,14 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
                     find_line(text, f'"{dep}"'),
                     make_snippet(f"{dep}: {spec}"),
                 )
+
+
+def _outside(path: str) -> str:
+    folder = parent(path).rstrip("/")
+    return (
+        f" inside {folder}/. An install at the project root doesn't run it, because the "
+        "folder isn't the root, a workspace or a file: dependency"
+    )
 
 
 def _expand(scripts: dict[str, str], script: str, depth: int = 0) -> str:

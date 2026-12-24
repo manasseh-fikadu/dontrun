@@ -1,8 +1,10 @@
 """Python files and settings that run code on install, test or interpreter start."""
 
+import ast
 import re
 import tomllib
 from collections.abc import Iterator
+from dataclasses import replace
 
 from dontrun.checks._common import (
     PY_SUSPICIOUS,
@@ -16,6 +18,7 @@ from dontrun.checks._common import (
     is_vendored,
     parent,
 )
+from dontrun.checks._reach import Reach
 from dontrun.finding import Finding, Severity, make_snippet
 from dontrun.tree import FileTree, read_text
 
@@ -38,6 +41,7 @@ _SOURCE_REQ = re.compile(
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    reach = Reach(tree)
     for path in tree.entries:
         name = basename(path)
         if name.endswith(".pth"):
@@ -49,17 +53,42 @@ def check(tree: FileTree) -> Iterator[Finding]:
         if is_vendored(path):
             continue
         if name == "setup.py":
-            yield from _setup_py(tree, path)
+            yield from _outside(reach, path, _setup_py(tree, path))
         elif name == "conftest.py":
             yield from _conftest(tree, path)
         elif name == "pyproject.toml":
-            yield from _pyproject(tree, path)
+            yield from _outside(reach, path, _pyproject(tree, path))
         elif _REQUIREMENTS.fullmatch(path.rsplit("/", 2)[-1]) or _REQUIREMENTS.fullmatch(
             "/".join(path.rsplit("/", 2)[-2:])
         ):
             yield from _requirements(tree, path)
         elif name == "Pipfile":
             yield from _pipfile(tree, path)
+
+
+# Rules for code that pip runs when it builds a project. Outside a project
+# root they run only when someone installs inside that folder.
+_BUILD_RULES = frozenset(
+    {"setup-py", "pyproject-local-backend", "hatch-build-hook", "poetry-build-script",
+     "pdm-build-hook"}
+)  # fmt: skip
+
+
+def _outside(reach: Reach, path: str, findings: Iterator[Finding]) -> Iterator[Finding]:
+    """Lower build-code findings in folders a project install doesn't reach."""
+    if reach.pip_reaches(path):
+        yield from findings
+        return
+    folder = parent(path)
+    for f in findings:
+        if f.rule_id in _BUILD_RULES and f.severity is Severity.CRITICAL:
+            f = replace(
+                f,
+                severity=Severity.WARNING,
+                message=f"{f.message}, when someone installs inside {folder}. An install at "
+                "the project root doesn't run it",
+            )
+        yield f
 
 
 def _suspicious_line(text: str) -> tuple[int, str] | None:
@@ -86,11 +115,14 @@ def _setup_py(tree: FileTree, path: str) -> Iterator[Finding]:
             hit[1],
         )
     elif cmdclass is not None:
+        builder = _builder_cmdclass(text)
         yield Finding(
-            Severity.CRITICAL,
+            Severity.WARNING if builder else Severity.CRITICAL,
             "setup-py",
             path,
-            "setup.py replaces install or build commands with its own code (cmdclass)",
+            f"setup.py replaces build commands with {builder} (cmdclass)"
+            if builder
+            else "setup.py replaces install or build commands with its own code (cmdclass)",
             cmdclass,
             make_snippet(text.splitlines()[cmdclass - 1]),
         )
@@ -101,6 +133,108 @@ def _setup_py(tree: FileTree, path: str) -> Iterator[Finding]:
             path,
             "pip install runs this file as Python",
         )
+
+
+# Build command classes from well-known packages. A cmdclass made only of
+# these compiles extensions and runs no project code of its own. A subclass
+# defined in setup.py is not on this list, so it stays critical.
+_KNOWN_BUILDERS = frozenset(
+    {
+        "torch.utils.cpp_extension.BuildExtension",
+        "setuptools.command.build_ext.build_ext",
+        "distutils.command.build_ext.build_ext",
+        "pybind11.setup_helpers.build_ext",
+        "Cython.Distutils.build_ext",
+        "Cython.Build.build_ext",
+    }
+)
+
+
+def _builder_cmdclass(text: str) -> str | None:
+    """The builders named, when every cmdclass value in setup.py is a known builder.
+
+    Anything this can't follow returns None, which keeps the finding critical:
+    a cmdclass built by a call, a dict changed with `.update()`, or a builder
+    name that setup.py rebinds or patches.
+    """
+    try:
+        module = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    imports: dict[str, str] = {}
+    rebound: set[str] = set()  # names bound or patched other than by an import
+    dicts: dict[str, list[ast.expr]] = {}
+    unclear: set[str] = set()  # dict names changed in ways this doesn't follow
+    values: list[ast.expr] = []
+    for node in ast.walk(module):
+        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                head = alias.name.split(".")[0]
+                imports[alias.asname or head] = alias.name if alias.asname else head
+        elif isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            rebound.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store | ast.Del):
+            rebound.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            base = node.value
+            while isinstance(base, ast.Attribute):
+                base = base.value
+            if isinstance(base, ast.Name):
+                if not isinstance(node.ctx, ast.Load):
+                    rebound.add(base.id)  # BuildExtension.run = ...
+                unclear.add(base.id)  # cmdclass.update(...)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    if isinstance(node.value, ast.Dict):
+                        dicts.setdefault(target.id, []).append(node.value)
+                    else:
+                        unclear.add(target.id)
+                elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                    dicts.setdefault(target.value.id, []).append(node.value)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            unclear.add(node.target.id)
+        elif isinstance(node, ast.keyword) and node.arg == "cmdclass":
+            values.append(node.value)
+    names: set[str] = set()
+    todo = list(values)
+    seen: set[str] = set()
+    while todo:
+        value = todo.pop()
+        if isinstance(value, ast.Dict):
+            if any(k is None for k in value.keys):
+                return None  # a **spread from somewhere else
+            todo.extend(value.values)
+        elif isinstance(value, ast.Name) and value.id in dicts:
+            if value.id in unclear:
+                return None
+            if value.id not in seen:
+                seen.add(value.id)
+                todo.extend(dicts[value.id])
+        else:
+            name = _qualified(value, imports, rebound)
+            if name not in _KNOWN_BUILDERS:
+                return None
+            names.add(name.rsplit(".", 1)[-1])
+    return ", ".join(sorted(names)) or None
+
+
+def _qualified(node: ast.expr, imports: dict[str, str], rebound: set[str]) -> str | None:
+    """`BuildExtension` or `BuildExtension.with_options(...)` as its imported full name."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr != "with_options":
+            return None
+        node = node.func.value
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name) or node.id not in imports or node.id in rebound:
+        return None
+    return ".".join([imports[node.id], *reversed(parts)])
 
 
 def _conftest(tree: FileTree, path: str) -> Iterator[Finding]:

@@ -248,7 +248,9 @@ _RULES: tuple[Rule, ...] = (
         "A script npm runs on npm install",
         "preinstall, install and postinstall run as soon as you install dependencies, and are "
         "the most common npm malware trick. prepare usually just builds the package, so it's a "
-        "warning unless it looks suspicious.",
+        "warning unless it looks suspicious. A package.json that an install at the project root "
+        "doesn't run (not the root, a workspace, a file: dependency or a folder such as backend "
+        "or client) is a warning.",
         "Install with `npm install --ignore-scripts`, or read the script first.",
     ),
     Rule(
@@ -331,7 +333,10 @@ _RULES: tuple[Rule, ...] = (
         "setup-py", "Python", CW,
         "A setup.py",
         "pip install runs setup.py as Python. It's critical when it runs commands, fetches or "
-        "decodes code, or replaces install commands.",
+        "decodes code, or replaces install commands with its own code. A cmdclass made only of "
+        "known builders such as torch's BuildExtension is a warning. Outside the project root "
+        "and folders such as backend or server, pip runs it only when someone installs in that "
+        "folder, so it's a warning.",
         "Read it before installing.",
     ),
     Rule(
@@ -356,9 +361,10 @@ _RULES: tuple[Rule, ...] = (
         "Delete it unless you know why it's there.",
     ),
     Rule(
-        "pyproject-local-backend", "Python", C,
+        "pyproject-local-backend", "Python", CW,
         "A build backend inside the project",
-        "backend-path makes pip install run project code to build it.",
+        "backend-path makes pip install run project code to build it. A warning outside the "
+        "project root and folders such as backend or server.",
         "Read the backend before installing.",
     ),
     Rule(
@@ -376,19 +382,22 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "hatch-build-hook", "Python", CW,
         "A hatch build hook",
-        "hatch runs build hooks, such as hatch_build.py, on pip install.",
+        "hatch runs build hooks, such as hatch_build.py, on pip install. A warning outside the "
+        "project root and folders such as backend or server.",
         "Read the hook before installing.",
     ),
     Rule(
-        "poetry-build-script", "Python", C,
+        "poetry-build-script", "Python", CW,
         "A poetry build script",
-        "poetry runs it on install and build.",
+        "poetry runs it on install and build. A warning outside the project root and folders "
+        "such as backend or server.",
         "Read the script before installing.",
     ),
     Rule(
-        "pdm-build-hook", "Python", C,
+        "pdm-build-hook", "Python", CW,
         "A pdm_build.py",
-        "pdm runs its hooks on pip install.",
+        "pdm runs its hooks on pip install. A warning outside the project root and folders such "
+        "as backend or server.",
         "Read it before installing.",
     ),
     Rule(

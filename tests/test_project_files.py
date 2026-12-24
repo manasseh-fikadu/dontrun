@@ -202,7 +202,7 @@ HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     ),
     # Python
     "setup.py with subprocess": (
-        {"setup.py": "import subprocess\nfrom setuptools import setup\nsetup()\n"},
+        {"setup.py": "import subprocess\nsubprocess.run(['id'])\nfrom setuptools import setup\n"},
         {(C, "setup-py", "setup.py")},
     ),
     "plain setup.py": (
