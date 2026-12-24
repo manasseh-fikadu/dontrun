@@ -9,6 +9,7 @@ rules (DataDog/guarddog, Apache-2.0), rewritten as Python regexes.
 
 import base64
 import binascii
+import bisect
 import hashlib
 import ipaddress
 import re
@@ -93,7 +94,8 @@ _DOWNLOAD_EXEC = re.compile(
     re.IGNORECASE,
 )
 _REMOTE_EVAL = re.compile(
-    r"\b(eval|Function)\s*\(\s*(await\s+)?[\w$.\[\]'\"]{0,60}\.(data|body|responseText)\b"
+    r"\b(eval|Function)\s*\(\s*(await\s+)?(?P<obj>[\w$.\[\]'\"]{0,60})"
+    r"\.(?P<attr>data|body|responseText)\b"
     r"|\.then\(\s*(eval|Function)\s*\)"
     r"|(?<![.\w])(exec|eval)\s*\([^)\n]{0,80}\b(requests\.(get|post)|urlopen|httpx\.(get|post))\b"
 )
@@ -102,6 +104,7 @@ _PY_EXEC = re.compile(r"(?<![.\w])(exec|eval)\s*\(")
 _JS_DECODE = re.compile(r"\batob\s*\(|Buffer\s*\.\s*from\s*\([^)]*['\"]base64['\"]")
 _JS_EXEC = re.compile(r"\beval\s*\(|\bnew\s+Function\s*\(")
 _BASE64_BLOB = re.compile(r"(?<![A-Za-z0-9+/,])[A-Za-z0-9+/]{200,}={0,2}")
+_URL_STOPS = frozenset(" \t\r\n'\"`()<>")
 _CODE_WORDS = re.compile(
     r"\b(require|eval|exec|import|function|child_process|subprocess|powershell|curl|wget|"
     r"socket|process\.env)\b|/bin/(ba)?sh|https?://"
@@ -173,6 +176,7 @@ _LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 
 def check(tree: FileTree) -> Iterator[Finding]:
     memo = tree.content_memo if isinstance(tree, RefTree) else None
+    links: dict[str, list[Finding]] = {}
     for path, entry in tree.entries.items():
         if entry.kind is not EntryKind.FILE or is_vendored(path) or _in_git_dir(path):
             continue
@@ -183,13 +187,34 @@ def check(tree: FileTree) -> Iterator[Finding]:
         key = tree.blob_id(path) if isinstance(tree, RefTree) else None
         if memo is not None and key is not None and key in memo:
             # Same file contents on another branch: reuse the result.
-            yield from (replace(f, path=path) for f in memo[key])
+            yield from _hold_links([replace(f, path=path) for f in memo[key]], links)
             continue
         data = tree.read(path)
         found = [] if data is None else _one_per_line(list(_check_file(path, data)))
         if memo is not None and key is not None:
             memo[key] = found
-        yield from found
+        yield from _hold_links(found, links)
+    yield from _merge_links(links)
+
+
+def _hold_links(found: list[Finding], links: dict[str, list[Finding]]) -> Iterator[Finding]:
+    """Yield findings, keeping shady-link ones back in `links` by message."""
+    for f in found:
+        if f.rule_id == "content-shady-link":
+            links.setdefault(f.message, []).append(f)
+        else:
+            yield f
+
+
+def _merge_links(links: dict[str, list[Finding]]) -> Iterator[Finding]:
+    """One shady-link finding per domain, naming how many other files have it."""
+    for message, found in links.items():
+        first, *rest = sorted(found, key=lambda f: f.path)
+        if len(rest) == 1:
+            first = replace(first, message=f"{message}; 1 other file also links to it")
+        elif rest:
+            first = replace(first, message=f"{message}; {len(rest)} other files also link to it")
+        yield first
 
 
 def _one_per_line(found: list[Finding]) -> list[Finding]:
@@ -231,8 +256,51 @@ def _check_file(path: str, data: bytes) -> Iterator[Finding]:
     built = _MINIFIED.search(path) is not None or any(
         part in _BUILD_DIRS for part in path.split("/")[:-1]
     )
-    if not built:  # bundles and source maps legitimately use eval, atob and long lines
-        yield from _patterns(path, text, kind)
+    if built:  # bundles and source maps legitimately use eval, atob and long lines
+        return
+    found = _patterns(path, text, kind)
+    if _is_fixture_data(path):
+        found = _soften(found, None, "the file is test fixture data")
+    elif _is_bundle(path, len(data), text):
+        found = _soften(found, _BUNDLE_RULES, "the file is a minified bundle")
+    yield from found
+
+
+# Test fixture data: saved pages, recorded HTTP responses and parser test
+# data. Test runners load these files as data and don't run them. An attacker
+# gains little by putting a payload here: something must still load and run
+# it, and that loader is a code file, which keeps full severity. Code files
+# in test folders keep full severity too, because npm test and pytest run them.
+_FIXTURE_DIRS = frozenset(
+    {"fixtures", "__fixtures__", "testdata", "test-pages", "vcr_cassettes", "cassettes"}
+)
+_FIXTURE_EXT = frozenset({".html", ".htm", ".json", ".yml", ".yaml", ".xml"})
+
+# A large file with long lines is a minified bundle, where decode calls, eval
+# and bidi characters in string data are normal. Padding a payload past this
+# size only lowers these two rules. The other rules keep full severity.
+_BUNDLE_SIZE = 256 * 1024
+_BUNDLE_LINE = 500
+_BUNDLE_RULES = frozenset({"content-decode-exec", "content-bidi"})
+
+
+def _is_fixture_data(path: str) -> bool:
+    folders = path.split("/")[:-1]
+    return _ext(path) in _FIXTURE_EXT and any(part in _FIXTURE_DIRS for part in folders)
+
+
+def _is_bundle(path: str, size: int, text: str) -> bool:
+    if ".config." in basename(path) or any(p in (".vscode", ".cursor") for p in path.split("/")):
+        return False  # tools load these on their own
+    return size >= _BUNDLE_SIZE and len(text) / (text.count("\n") + 1) >= _BUNDLE_LINE
+
+
+def _soften(found: Iterator[Finding], rules: frozenset[str] | None, why: str) -> Iterator[Finding]:
+    """Turn critical findings of `rules` (all content rules if None) into warnings."""
+    for f in found:
+        if f.severity is Severity.CRITICAL and (rules is None or f.rule_id in rules):
+            f = replace(f, severity=Severity.WARNING, message=f"{f.message}; {why}")
+        yield f
 
 
 def _ext(path: str) -> str:
@@ -293,28 +361,9 @@ def _indicators(path: str, text: str) -> Iterator[Finding]:
 
 
 def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
-    if (m := _DOWNLOAD_EXEC.search(text)) is not None:
-        _, line = _line_at(text, m.start())
-        why = _risky_url(line)
-        yield _finding(
-            Severity.CRITICAL if why else Severity.WARNING,
-            "content-download-exec",
-            path,
-            "pipes a download into a shell or interpreter, which runs whatever the server sends"
-            + (f"; the URL is {why}" if why else ""),
-            text,
-            m.start(),
-        )
+    yield from _download_exec(path, text)
 
-    if (m := _REMOTE_EVAL.search(text)) is not None:
-        yield _finding(
-            Severity.CRITICAL,
-            "content-remote-eval",
-            path,
-            "runs code it fetched over the network",
-            text,
-            m.start(),
-        )
+    yield from _remote_eval(path, text)
 
     yield from _decode_exec(path, text)
     yield from _encoded_payload(path, text)
@@ -333,42 +382,11 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
             m.group(0),
         )
 
-    if (m := _HIDDEN.search(text)) is not None:
-        number, line = _line_at(text, m.start())
-        hidden = line.lstrip()
-        hidden = hidden[hidden.find(" " * 50) :].strip() if " " * 50 in hidden else hidden
-        bad = SUSPICIOUS.search(hidden) or _JS_EXEC.search(hidden) or _PY_EXEC.search(hidden)
-        yield Finding(
-            Severity.CRITICAL if bad else Severity.WARNING,
-            "content-hidden-code",
-            path,
-            f"line {number} has code after {len(m.group(0))} characters of whitespace, "
-            "past the edge of most editors",
-            number,
-            make_snippet(hidden),
-        )
+    yield from _hidden_code(path, text)
 
-    bidi_applies = kind != "other" or path.endswith((".json", ".jsonc"))
-    if bidi_applies and (m := _BIDI.search(text)) is not None:
-        yield _finding(
-            Severity.CRITICAL,
-            "content-bidi",
-            path,
-            f"has the bidirectional control character U+{ord(m.group(0)):04X}, which makes "
-            "code display differently from how it runs",
-            text,
-            m.start(),
-        )
-
-    if (m := _POWERSHELL.search(text)) is not None:
-        yield _finding(
-            Severity.CRITICAL,
-            "content-powershell-cradle",
-            path,
-            "runs an encoded or downloaded PowerShell command",
-            text,
-            m.start(),
-        )
+    if kind != "other" or path.endswith((".json", ".jsonc")):
+        yield from _bidi(path, text)
+    yield from _powershell(path, text)
 
     m = _REVERSE_SHELL.search(text)
     if m is None and _PY_SOCKET_SHELL[0].search(text):
@@ -394,21 +412,30 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
         )
 
     if kind in ("code", "build", "other"):
-        if (m := _SHADY.search(text)) is not None:
+        for m in _SHADY.finditer(text):
+            # A link in a comment fetches nothing.
+            if _is_comment(_line_at(text, m.start())[1]):
+                continue
             yield _finding(
                 Severity.WARNING,
                 "content-shady-link",
                 path,
-                f"links to {m.group(0)}, a service malware uses to fetch payloads or send data",
+                f"links to {m.group(0).lower()}, a service malware uses to fetch payloads or "
+                "send data",
                 text,
                 m.start(),
             )
+            break
         for m in _IP_URL.finditer(text):
             try:
                 address = ipaddress.ip_address(m.group(1))
             except ValueError:
                 continue
-            if address.is_global and _INDICATOR.search(m.group(0)) is None:
+            if (
+                address.is_global
+                and str(address) not in _WELL_KNOWN_IPS
+                and _INDICATOR.search(m.group(0)) is None
+            ):
                 yield _finding(
                     Severity.WARNING,
                     "content-raw-ip-url",
@@ -420,12 +447,70 @@ def _patterns(path: str, text: str, kind: str) -> Iterator[Finding]:
                 break
 
 
+# Public DNS resolvers and common placeholder addresses. Nobody hosts a
+# payload on a public resolver, and a DNS-over-HTTPS URL fetches no code.
+_WELL_KNOWN_IPS = frozenset(
+    {
+        "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112",
+        "208.67.222.222", "208.67.220.220", "1.2.3.4", "93.184.216.34",
+    }
+)  # fmt: skip
+
+_COMMENT = ("//", "#", "*", "/*", "<!--", "--")
+
+
+def _is_comment(line: str) -> bool:
+    return line.lstrip().startswith(_COMMENT)
+
+
+def _download_exec(path: str, text: str) -> Iterator[Finding]:
+    # HTML can't pipe anything into a shell; a page that shows an install
+    # command is documentation. Workflows under .github/ and actions run on
+    # CI runners, not on the machine of someone who clones, installs or opens
+    # the project, so an attacker gains nothing there against that person.
+    if _ext(path) in (".html", ".htm") or basename(path) in ("action.yml", "action.yaml"):
+        return
+    if ".github" in path.split("/")[:-1]:
+        return
+    warning: re.Match[str] | None = None
+    for m in _DOWNLOAD_EXEC.finditer(text):
+        _, line = _line_at(text, m.start())
+        if _is_comment(line):
+            continue  # a usage note at the top of an install script
+        why = _risky_url(line)
+        if why is None:
+            warning = warning or m
+            continue
+        yield _finding(
+            Severity.CRITICAL,
+            "content-download-exec",
+            path,
+            "pipes a download into a shell or interpreter, which runs whatever the server sends"
+            f"; the URL is {why}",
+            text,
+            m.start(),
+        )
+        return
+    if warning is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-download-exec",
+            path,
+            "pipes a download into a shell or interpreter, which runs whatever the server sends",
+            text,
+            warning.start(),
+        )
+
+
 _URL = re.compile(r"\b(https?)://([^\s/'\"`:)]+)", re.IGNORECASE)
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "[::1]"})  # noqa: S104
 
 
-def _risky_url(line: str) -> str | None:
-    """Why a URL on this line is worth more than a warning, or None."""
+def _risky_url(line: str, plain_http: bool = True) -> str | None:
+    """Why a URL on this line is worth more than a warning, or None.
+
+    With `plain_http` false, plain HTTP to a remote host doesn't count.
+    """
     if _INDICATOR.search(line):
         return "a known indicator"
     if _STAGING.search(line):
@@ -440,29 +525,264 @@ def _risky_url(line: str) -> str | None:
         if address is not None and address.is_global:
             return "a raw public IP address"
         local = host.lower() in _LOCAL_HOSTS or (address is not None and not address.is_global)
-        if scheme.lower() == "http" and not local:
+        if plain_http and scheme.lower() == "http" and not local:
             return "plain HTTP"
     return None
 
 
-def _decode_exec(path: str, text: str) -> Iterator[Finding]:
-    for decode, execute in ((_PY_DECODE, _PY_EXEC), (_JS_DECODE, _JS_EXEC)):
-        d = decode.search(text)
-        if d is None or execute.search(text) is None:
-            continue
-        number, line = _line_at(text, d.start())
-        same_line = execute.search(line) is not None
-        yield Finding(
-            Severity.CRITICAL if same_line else Severity.WARNING,
-            "content-decode-exec",
+# How far apart, in lines, a decode call and an exec call may be.
+_NEAR = 5  # critical: the decoded text is run right away
+_FAR = 20  # warning: further apart, the two are usually unrelated
+_LITERAL_ARG = re.compile(r"""\s*b?['"]([A-Za-z0-9+/]{8,}={0,2})['"]""")
+_FETCH_CALL = re.compile(r"\b(axios(\.\w+)?|fetch|https?\.get|request)\s*\(")
+
+
+def _hidden_code(path: str, text: str) -> Iterator[Finding]:
+    warning: tuple[re.Match[str], str] | None = None
+    for m in _HIDDEN.finditer(text):
+        start = text.rfind("\n", 0, m.start()) + 1
+        end = text.find("\n", m.start())
+        line = text[start : end if end != -1 else len(text)]
+        hidden = line.lstrip()
+        hidden = hidden[hidden.find(" " * 50) :].strip() if " " * 50 in hidden else hidden
+        if SUSPICIOUS.search(hidden) or _JS_EXEC.search(hidden) or _PY_EXEC.search(hidden):
+            yield _hidden_finding(Severity.CRITICAL, path, text, m, hidden)
+            return
+        if warning is None and _looks_like_code(hidden) and not _block_indent(text, start, m):
+            warning = (m, hidden)
+    if warning is not None:
+        yield _hidden_finding(Severity.WARNING, path, text, *warning)
+
+
+def _hidden_finding(
+    severity: Severity, path: str, text: str, m: re.Match[str], hidden: str
+) -> Finding:
+    number = text.count("\n", 0, m.start()) + 1
+    return Finding(
+        severity,
+        "content-hidden-code",
+        path,
+        f"line {number} has code after {len(m.group(0))} characters of whitespace, "
+        "past the edge of most editors",
+        number,
+        make_snippet(hidden),
+    )
+
+
+def _looks_like_code(hidden: str) -> bool:
+    """Whether text after a long gap could do something: not a comment, table or word."""
+    if hidden.startswith(("//", "#", "/*", "<!--")):
+        return False  # an aligned trailing comment
+    return _CODE_WORDS.search(hidden) is not None or "(" in hidden or "=" in hidden
+
+
+def _block_indent(text: str, start: int, m: re.Match[str]) -> bool:
+    """Whether a deeply indented line sits in a block indented about as deep."""
+    if not m.group(0)[0].isspace():
+        return False  # a gap inside the line, not an indent
+    end = start - 1
+    while end > 0:
+        prev_start = text.rfind("\n", 0, end) + 1
+        prev = text[prev_start:end]
+        if prev.strip():
+            indent = len(prev) - len(prev.lstrip())
+            return abs(indent - len(m.group(0))) <= 40
+        end = prev_start - 1
+    return False
+
+
+def _remote_eval(path: str, text: str) -> Iterator[Finding]:
+    warning: re.Match[str] | None = None
+    for m in _REMOTE_EVAL.finditer(text):
+        if m.group("attr") == "body":
+            owner = m.group("obj").rsplit(".", 1)[-1]
+            if owner == "document":
+                continue  # the page's own DOM, not a response
+            if owner in ("req", "request"):
+                # Code sent in a request, as a dev server or a web shell runs it.
+                warning = warning or m
+                continue
+        yield _finding(
+            Severity.CRITICAL,
+            "content-remote-eval",
             path,
-            "decodes base64 and runs it"
-            if same_line
-            else "decodes base64 and calls eval or exec elsewhere in the file",
-            number,
-            make_snippet(line),
+            "runs code it fetched over the network",
+            text,
+            m.start(),
         )
         return
+    if warning is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-remote-eval",
+            path,
+            "runs code sent in an HTTP request, if someone starts this server",
+            text,
+            warning.start(),
+        )
+
+
+_BIDI_EMBED = frozenset("\u202a\u202b\u202d\u202e")  # LRE, RLE, LRO, RLO
+_BIDI_ISOLATE = frozenset("\u2066\u2067\u2068")  # LRI, RLI, FSI
+
+
+def _bidi(path: str, text: str) -> Iterator[Finding]:
+    """Critical when a line leaves a bidi control open, a warning when all close."""
+    first: re.Match[str] | None = None
+    pos = 0
+    while (m := _BIDI.search(text, pos)) is not None:
+        start = text.rfind("\n", 0, m.start()) + 1
+        end = text.find("\n", m.start())
+        end = len(text) if end == -1 else end
+        if not _bidi_closed(_BIDI.findall(text, start, end)):
+            yield _finding(
+                Severity.CRITICAL,
+                "content-bidi",
+                path,
+                f"has the bidirectional control character U+{ord(m.group(0)):04X}, which makes "
+                "code display differently from how it runs",
+                text,
+                m.start(),
+            )
+            return
+        first = first or m
+        pos = end + 1
+    if first is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-bidi",
+            path,
+            f"has the bidirectional control character U+{ord(first.group(0)):04X}; every one "
+            "on the line is closed on the same line, as in test strings",
+            text,
+            first.start(),
+        )
+
+
+def _bidi_closed(chars: list[str]) -> bool:
+    """Whether every embedding, override and isolate in one line is closed in it.
+
+    PDF closes an embedding or override, and PDI closes an isolate and anything
+    opened inside it. Trojan Source lines leave one open to the end of the line.
+    """
+    stack: list[str] = []
+    for c in chars:
+        if c in _BIDI_EMBED:
+            stack.append("e")
+        elif c in _BIDI_ISOLATE:
+            stack.append("i")
+        elif c == "\u202c":  # PDF
+            if not stack or stack[-1] != "e":
+                return False
+            stack.pop()
+        else:  # PDI
+            if "i" not in stack:
+                return False
+            while stack.pop() != "i":
+                pass
+    return not stack
+
+
+# The installer command from chocolatey.org. Someone who controls that site
+# could serve a payload, so it stays a warning rather than a skip.
+_CHOCOLATEY = re.compile(r"https://(community\.)?chocolatey\.org/install\.ps1", re.IGNORECASE)
+_ANY_URL = re.compile(r"https?://[^\s'\"()]+", re.IGNORECASE)
+
+
+def _powershell(path: str, text: str) -> Iterator[Finding]:
+    warning: re.Match[str] | None = None
+    for m in _POWERSHELL.finditer(text):
+        _, line = _line_at(text, m.start())
+        urls = _ANY_URL.findall(line)
+        encoded = m.group(1) is not None
+        if not encoded and urls and all(_CHOCOLATEY.fullmatch(u) for u in urls):
+            warning = warning or m
+            continue
+        yield _finding(
+            Severity.CRITICAL,
+            "content-powershell-cradle",
+            path,
+            "runs an encoded or downloaded PowerShell command",
+            text,
+            m.start(),
+        )
+        return
+    if warning is not None:
+        yield _finding(
+            Severity.WARNING,
+            "content-powershell-cradle",
+            path,
+            "downloads and runs the official Chocolatey installer",
+            text,
+            warning.start(),
+        )
+
+
+def _decode_exec(path: str, text: str) -> Iterator[Finding]:
+    starts = [0, *(m.end() for m in re.finditer("\n", text))]
+    fetches = _FETCH_CALL.search(text) is not None
+    found = [
+        f
+        for decode, execute in ((_PY_DECODE, _PY_EXEC), (_JS_DECODE, _JS_EXEC))
+        if (f := _decode_exec_one(path, text, starts, fetches, decode, execute)) is not None
+    ]
+    if found:
+        yield max(found, key=lambda f: f.severity)
+
+
+def _decode_exec_one(
+    path: str,
+    text: str,
+    starts: list[int],
+    fetches: bool,
+    decode: re.Pattern[str],
+    execute: re.Pattern[str],
+) -> Finding | None:
+    """The finding for the decode call nearest to an exec call, if any is near."""
+    execs = [bisect.bisect_right(starts, m.start()) for m in execute.finditer(text)]
+    if not execs:
+        return None
+    warning: Finding | None = None
+    for d in decode.finditer(text):
+        number = bisect.bisect_right(starts, d.start())
+        line = text[starts[number - 1] : starts[number] - 1 if number < len(starts) else None]
+        i = bisect.bisect_left(execs, number)
+        gap = min(abs(execs[j] - number) for j in (i - 1, i) if 0 <= j < len(execs))
+        away = f"{gap} line{'s' if gap > 1 else ''} away"
+        if gap == 0:
+            message = "decodes base64 and runs it"
+        elif gap <= _NEAR:
+            message = f"decodes base64 and runs it {away}"
+        elif fetches and _decodes_to_url(text, d):
+            message = "decodes a hidden URL, fetches it and calls eval or exec"
+        else:
+            if gap <= _FAR and warning is None:
+                warning = Finding(
+                    Severity.WARNING,
+                    "content-decode-exec",
+                    path,
+                    f"decodes base64 and calls eval or exec {away}",
+                    number,
+                    make_snippet(line),
+                )
+            continue
+        return Finding(
+            Severity.CRITICAL, "content-decode-exec", path, message, number, make_snippet(line)
+        )
+    return warning
+
+
+def _decodes_to_url(text: str, decode: re.Match[str]) -> bool:
+    """Whether this decode call's argument is a base64 literal of a URL."""
+    m = _LITERAL_ARG.match(text, text.find("(", decode.start()) + 1)
+    if m is None:
+        return False
+    blob = m.group(1)
+    try:
+        plain = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return plain.startswith((b"http://", b"https://"))
 
 
 def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
@@ -472,6 +792,10 @@ def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
         before = text[max(0, m.start() - 40) : m.start()]
         if "base64," in before:
             continue  # a data: URI, usually an image or a source map
+        if "://" in _token_before(text, m.start()):
+            # Part of a URL, such as a playground link. Code that decodes and
+            # runs it still needs a decode call, which content-decode-exec checks.
+            continue
         blob = m.group(0)
         try:
             decoded = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
@@ -482,7 +806,7 @@ def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
         except UnicodeDecodeError:
             continue
         printable = sum(c.isprintable() or c in "\n\r\t" for c in plain)
-        if printable < 0.95 * len(plain) or not _CODE_WORDS.search(plain):
+        if printable < 0.95 * len(plain) or not _is_code(plain):
             continue
         yield _finding(
             Severity.CRITICAL,
@@ -494,6 +818,33 @@ def _encoded_payload(path: str, text: str) -> Iterator[Finding]:
             plain,
         )
         return
+
+
+def _token_before(text: str, pos: int) -> str:
+    """The run of characters right before `pos` that could belong to one URL."""
+    start = pos
+    while start > 0 and pos - start < 2000 and text[start - 1] not in _URL_STOPS:
+        start -= 1
+    return text[start:pos]
+
+
+def _is_code(plain: str) -> bool:
+    """Whether decoded base64 text looks like code rather than data."""
+    head = plain.lstrip("\ufeff \t\r\n")[:20].lower()
+    if head.startswith(("<!doctype", "<html", "<?xml")):
+        # A saved page or an XML reply, as in recorded HTTP responses. A page
+        # only runs in a browser, and code that decodes it to run it still
+        # needs a decode call, which content-decode-exec checks.
+        return False
+    words = [w.group(0) for w in _CODE_WORDS.finditer(plain)]
+    if not words:
+        return False
+    if all(w.startswith("http") for w in words):
+        # JSON, XML and JWTs carry URLs all the time, and old pages still
+        # link over plain HTTP. A URL alone counts only when it is a known
+        # indicator, a staging path, a shady service or a raw public IP.
+        return _risky_url(plain, plain_http=False) is not None
+    return True
 
 
 def _fake_type(path: str, data: bytes, ext: str) -> Iterator[Finding]:

@@ -23,6 +23,16 @@ C = frozenset({Severity.CRITICAL})
 W = frozenset({Severity.WARNING})
 CW = frozenset({Severity.CRITICAL, Severity.WARNING})
 
+# Appended to content rules that the test fixture data rule lowers.
+_FIXTURE = (
+    " It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as "
+    "`fixtures`, `testdata` or `test-pages`."
+)
+_BUNDLE = (
+    " It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more "
+    "whose lines average 500 characters or more."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Rule:
@@ -333,7 +343,10 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "pth-import", "Python", CW,
         "An import line in a .pth file",
-        "Python runs import lines in .pth files in site-packages at every interpreter start.",
+        "Python runs import lines in .pth files in site-packages at every interpreter start. "
+        "In a virtualenv committed to the project, it's a warning unless the line runs a "
+        "command, fetches or decodes something, since the file only runs when someone uses "
+        "that virtualenv.",
         "Delete the file, or the virtual environment it's in.",
     ),
     Rule(
@@ -429,79 +442,101 @@ _RULES: tuple[Rule, ...] = (
         "Piping curl or wget into a shell runs whatever the server sends, and the server can "
         "send you something else than it sends a reviewer. It's critical when the URL is plain "
         "HTTP, a raw IP address, a shady service or a known indicator, and a warning otherwise, "
-        "since installers do this legitimately.",
+        "since installers do this legitimately. Comment lines, HTML pages, files under `.github/` "
+        "and `action.yml` files are skipped. A comment or a page doesn't run, and workflows run "
+        "on CI runners, not on your machine." + _FIXTURE,
         "Read what the URL serves without running it, or remove the line.",
     ),
     Rule(
-        "content-remote-eval", "Content", C,
+        "content-remote-eval", "Content", CW,
         "Code that runs what it fetched",
         "eval, new Function or exec applied to an HTTP response runs code the server picks. "
-        "Contagious Interview lures fetch from a fake API, often in an error handler.",
+        "Contagious Interview lures fetch from a fake API, often in an error handler. Running "
+        "`req.body` or `request.body` is a warning, since a dev server that runs code a client "
+        "posts only does so once someone starts it. `document.body` is the page's own DOM and "
+        "doesn't count." + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(
         "content-decode-exec", "Content", CW,
         "Decoded text passed to eval or exec",
-        "Decoding base64 and then running it hides the code from a reader. Critical when both "
-        "happen on one line.",
+        "Decoding base64 and then running it hides the code from a reader. Critical when the "
+        "eval or exec is within 5 lines of the decode call, or when the decoded text is a URL "
+        "and the file fetches something. A warning when they are 6 to 20 lines apart. Further "
+        "apart they're usually unrelated, so dontrun doesn't report them." + _FIXTURE + _BUNDLE,
         "Decode the string by hand and read it.",
     ),
     Rule(
-        "content-encoded-payload", "Content", C,
+        "content-encoded-payload", "Content", CW,
         "A long base64 string that decodes to code",
-        "Hiding code in base64 has no honest use in a source file.",
+        "Hiding code in base64 has no honest use in a source file. A URL alone doesn't count as "
+        "code unless it's a raw IP address, a shady service or a known indicator, "
+        "since JSON and JWTs carry URLs all the time. Base64 inside a URL and base64 of an HTML "
+        "or XML document are skipped." + _FIXTURE,
         "Decode it and read it.",
     ),
     Rule(
-        "content-js-obfuscation", "Content", C,
+        "content-js-obfuscation", "Content", CW,
         "Obfuscated JavaScript",
         "`_0x1a2b`-style names come from obfuscation tools. BeaverTail, the Contagious Interview "
-        "stealer, ships this way.",
+        "stealer, ships this way." + _FIXTURE,
         "Don't run the file. Minified libraries don't look like this.",
     ),
     Rule(
         "content-hidden-code", "Content", CW,
         "Code pushed off-screen with whitespace",
         "Hundreds of spaces before code on one line hide it past the edge of an editor or a "
-        "GitHub diff.",
+        "GitHub diff. Critical when the hidden text fetches, decodes or runs something. A "
+        "warning when it looks like other code. A trailing comment aligned far to the right, "
+        "a word without code around it, and a line in a block indented about as deep are "
+        "skipped." + _FIXTURE,
         "Scroll the line, or search the file for long runs of spaces.",
     ),
     Rule(
-        "content-bidi", "Content", C,
+        "content-bidi", "Content", CW,
         "Bidirectional control characters in code",
-        "These make code display differently from how it runs (Trojan Source, CVE-2021-42574).",
+        "These make code display differently from how it runs (Trojan Source, CVE-2021-42574). "
+        "Trojan Source lines leave an override or isolate open to the end of the line. When "
+        "every one on a line is closed on that line, as in a test string, it's a warning."
+        + _FIXTURE
+        + _BUNDLE,
         "Remove the characters and reread the line.",
     ),
     Rule(
-        "content-powershell-cradle", "Content", C,
+        "content-powershell-cradle", "Content", CW,
         "An encoded PowerShell command or download cradle",
         "An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or "
-        "downloaded code.",
+        "downloaded code. The official Chocolatey installer command, which downloads "
+        "chocolatey.org/install.ps1, is a warning." + _FIXTURE,
         "Decode it and read it.",
     ),
     Rule(
-        "content-reverse-shell", "Content", C,
+        "content-reverse-shell", "Content", CW,
         "A reverse shell",
-        "It hands a remote machine a shell on yours.",
+        "It hands a remote machine a shell on yours." + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(
-        "content-blockchain-dead-drop", "Content", C,
+        "content-blockchain-dead-drop", "Content", CW,
         "Code that reads a blockchain transaction and runs it",
         "Some Contagious Interview loaders read their next stage from a TRON or BSC "
-        "transaction, so there's no server to take down.",
+        "transaction, so there's no server to take down." + _FIXTURE,
         "Don't run the project.",
     ),
     Rule(
         "content-shady-link", "Content", W,
         "A URL shortener, tunnel, paste site or webhook service",
-        "Malware uses these to fetch payloads and send stolen data. List from GuardDog.",
+        "Malware uses these to fetch payloads and send stolen data. List from GuardDog. Links "
+        "in comment lines are skipped, and each domain is reported once per project with a "
+        "count of the other files that link to it.",
         "Check what the link is for.",
     ),
     Rule(
         "content-raw-ip-url", "Content", W,
         "A URL with a public IP address",
-        "Real services use names. Malware staging servers often don't.",
+        "Real services use names. Malware staging servers often don't. Private and loopback "
+        "addresses, public DNS resolvers such as 1.1.1.1 and 8.8.8.8, and the placeholders "
+        "1.2.3.4 and 93.184.216.34 are skipped.",
         "Check what the address serves.",
     ),
     Rule(

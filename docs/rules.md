@@ -348,7 +348,7 @@ What to do: Read it before running pytest.
 
 An import line in a .pth file. Severity: critical or warning.
 
-Python runs import lines in .pth files in site-packages at every interpreter start.
+Python runs import lines in .pth files in site-packages at every interpreter start. In a virtualenv committed to the project, it's a warning unless the line runs a command, fetches or decodes something, since the file only runs when someone uses that virtualenv.
 
 What to do: Delete the file, or the virtual environment it's in.
 
@@ -464,15 +464,15 @@ What to do: Check that the service needs it. Remove it from anything that only b
 
 A download piped into a shell or interpreter. Severity: critical or warning.
 
-Piping curl or wget into a shell runs whatever the server sends, and the server can send you something else than it sends a reviewer. It's critical when the URL is plain HTTP, a raw IP address, a shady service or a known indicator, and a warning otherwise, since installers do this legitimately.
+Piping curl or wget into a shell runs whatever the server sends, and the server can send you something else than it sends a reviewer. It's critical when the URL is plain HTTP, a raw IP address, a shady service or a known indicator, and a warning otherwise, since installers do this legitimately. Comment lines, HTML pages, files under `.github/` and `action.yml` files are skipped. A comment or a page doesn't run, and workflows run on CI runners, not on your machine. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Read what the URL serves without running it, or remove the line.
 
 ### `content-remote-eval`
 
-Code that runs what it fetched. Severity: critical.
+Code that runs what it fetched. Severity: critical or warning.
 
-eval, new Function or exec applied to an HTTP response runs code the server picks. Contagious Interview lures fetch from a fake API, often in an error handler.
+eval, new Function or exec applied to an HTTP response runs code the server picks. Contagious Interview lures fetch from a fake API, often in an error handler. Running `req.body` or `request.body` is a warning, since a dev server that runs code a client posts only does so once someone starts it. `document.body` is the page's own DOM and doesn't count. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Don't run the project.
 
@@ -480,23 +480,23 @@ What to do: Don't run the project.
 
 Decoded text passed to eval or exec. Severity: critical or warning.
 
-Decoding base64 and then running it hides the code from a reader. Critical when both happen on one line.
+Decoding base64 and then running it hides the code from a reader. Critical when the eval or exec is within 5 lines of the decode call, or when the decoded text is a URL and the file fetches something. A warning when they are 6 to 20 lines apart. Further apart they're usually unrelated, so dontrun doesn't report them. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`. It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more whose lines average 500 characters or more.
 
 What to do: Decode the string by hand and read it.
 
 ### `content-encoded-payload`
 
-A long base64 string that decodes to code. Severity: critical.
+A long base64 string that decodes to code. Severity: critical or warning.
 
-Hiding code in base64 has no honest use in a source file.
+Hiding code in base64 has no honest use in a source file. A URL alone doesn't count as code unless it's a raw IP address, a shady service or a known indicator, since JSON and JWTs carry URLs all the time. Base64 inside a URL and base64 of an HTML or XML document are skipped. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Decode it and read it.
 
 ### `content-js-obfuscation`
 
-Obfuscated JavaScript. Severity: critical.
+Obfuscated JavaScript. Severity: critical or warning.
 
-`_0x1a2b`-style names come from obfuscation tools. BeaverTail, the Contagious Interview stealer, ships this way.
+`_0x1a2b`-style names come from obfuscation tools. BeaverTail, the Contagious Interview stealer, ships this way. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Don't run the file. Minified libraries don't look like this.
 
@@ -504,39 +504,39 @@ What to do: Don't run the file. Minified libraries don't look like this.
 
 Code pushed off-screen with whitespace. Severity: critical or warning.
 
-Hundreds of spaces before code on one line hide it past the edge of an editor or a GitHub diff.
+Hundreds of spaces before code on one line hide it past the edge of an editor or a GitHub diff. Critical when the hidden text fetches, decodes or runs something. A warning when it looks like other code. A trailing comment aligned far to the right, a word without code around it, and a line in a block indented about as deep are skipped. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Scroll the line, or search the file for long runs of spaces.
 
 ### `content-bidi`
 
-Bidirectional control characters in code. Severity: critical.
+Bidirectional control characters in code. Severity: critical or warning.
 
-These make code display differently from how it runs (Trojan Source, CVE-2021-42574).
+These make code display differently from how it runs (Trojan Source, CVE-2021-42574). Trojan Source lines leave an override or isolate open to the end of the line. When every one on a line is closed on that line, as in a test string, it's a warning. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`. It's a warning in a minified bundle, which dontrun takes to be a file of 256 KiB or more whose lines average 500 characters or more.
 
 What to do: Remove the characters and reread the line.
 
 ### `content-powershell-cradle`
 
-An encoded PowerShell command or download cradle. Severity: critical.
+An encoded PowerShell command or download cradle. Severity: critical or warning.
 
-An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or downloaded code.
+An -EncodedCommand argument, or IEX on a WebClient download, runs hidden or downloaded code. The official Chocolatey installer command, which downloads chocolatey.org/install.ps1, is a warning. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Decode it and read it.
 
 ### `content-reverse-shell`
 
-A reverse shell. Severity: critical.
+A reverse shell. Severity: critical or warning.
 
-It hands a remote machine a shell on yours.
+It hands a remote machine a shell on yours. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Don't run the project.
 
 ### `content-blockchain-dead-drop`
 
-Code that reads a blockchain transaction and runs it. Severity: critical.
+Code that reads a blockchain transaction and runs it. Severity: critical or warning.
 
-Some Contagious Interview loaders read their next stage from a TRON or BSC transaction, so there's no server to take down.
+Some Contagious Interview loaders read their next stage from a TRON or BSC transaction, so there's no server to take down. It's a warning in an HTML, JSON, YAML or XML file under a test fixture folder such as `fixtures`, `testdata` or `test-pages`.
 
 What to do: Don't run the project.
 
@@ -544,7 +544,7 @@ What to do: Don't run the project.
 
 A URL shortener, tunnel, paste site or webhook service. Severity: warning.
 
-Malware uses these to fetch payloads and send stolen data. List from GuardDog.
+Malware uses these to fetch payloads and send stolen data. List from GuardDog. Links in comment lines are skipped, and each domain is reported once per project with a count of the other files that link to it.
 
 What to do: Check what the link is for.
 
@@ -552,7 +552,7 @@ What to do: Check what the link is for.
 
 A URL with a public IP address. Severity: warning.
 
-Real services use names. Malware staging servers often don't.
+Real services use names. Malware staging servers often don't. Private and loopback addresses, public DNS resolvers such as 1.1.1.1 and 8.8.8.8, and the placeholders 1.2.3.4 and 93.184.216.34 are skipped.
 
 What to do: Check what the address serves.
 

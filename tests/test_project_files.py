@@ -12,6 +12,9 @@ from conftest import Scan, rules, write_files
 
 C, W = "critical", "warning"
 
+# The shape of the line setuptools writes for namespace packages.
+NSPKG_PTH = "import sys, types, os;m = __import__('importlib.util');p = os.path.join('z')\n"
+
 HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     # git
     "gitattributes custom filter": (
@@ -213,6 +216,21 @@ HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     "pth in site-packages": (
         {".venv/lib/python3.12/site-packages/x.pth": "import os; os.system('id')\n"},
         {(C, "pth-import", ".venv/lib/python3.12/site-packages/x.pth")},
+    ),
+    "namespace-package pth in a committed venv": (
+        {"app/venv/lib/python3.6/site-packages/z-nspkg.pth": NSPKG_PTH},
+        {(W, "pth-import", "app/venv/lib/python3.6/site-packages/z-nspkg.pth")},
+    ),
+    "namespace-package pth in a venv found by pyvenv.cfg": (
+        {
+            "env/pyvenv.cfg": "home = /usr/bin\n",
+            "env/lib/python3.12/site-packages/z.pth": NSPKG_PTH,
+        },
+        {(W, "pth-import", "env/lib/python3.12/site-packages/z.pth")},
+    ),
+    "namespace-package pth in site-packages outside a venv": (
+        {"lib/python3.12/site-packages/z.pth": NSPKG_PTH},
+        {(C, "pth-import", "lib/python3.12/site-packages/z.pth")},
     ),
     "sitecustomize in project": (
         {"sitecustomize.py": "print(1)\n"},

@@ -10,6 +10,21 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 - `known-malicious-package`: a dependency in package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock or pnpm-lock.yaml that the GitHub Advisory Database lists as npm malware. The list ships with dontrun in `src/dontrun/data/malicious_npm.tsv`, so the scan stays offline, and `scripts/update_malicious_packages.py` rebuilds it. The list fetched on 2026-12-23 has 111,968 package names from 113,515 advisories. Names must match exactly, and where an advisory names only some versions, the version must match too. A scoped package is skipped when the project's `.npmrc`, `.yarnrc` or `.yarnrc.yml` maps its scope to a private registry, or its lockfile downloads it from one, because many listed scoped names are copies of company packages.
 
+### Changed
+
+- `content-encoded-payload` no longer reports base64 whose only code word is a URL, unless the URL is a raw IP address, a shady service or a known indicator. It also skips base64 inside a URL, such as a playground link, and base64 that decodes to an HTML or XML document, such as a recorded HTTP response.
+- Critical content findings become warnings in test fixture data: an HTML, JSON, YAML or XML file under a folder named `fixtures`, `__fixtures__`, `testdata`, `test-pages`, `vcr_cassettes` or `cassettes`. Saved web pages and recorded HTTP responses hold real scripts that nothing runs. Code files in test folders keep full severity, because test runners run them.
+- `content-decode-exec` and `content-bidi` are warnings in a minified bundle, a file of 256 KiB or more whose lines average 500 characters or more. On a one-line bundle the decode call and an unrelated `eval` share the only line. Config files and files under `.vscode/` and `.cursor/` keep full severity.
+- `content-decode-exec` is critical when the `eval` or `exec` is within 5 lines of the decode call, not only on the same line, and when the decoded text is a URL and the file calls `axios`, `fetch`, `https.get` or `request`. It warns when they are 6 to 20 lines apart and says nothing when they are further apart, since a decode for data and an unrelated `eval` hundreds of lines away is common. It now checks every decode call, not only the first.
+- `content-bidi` is a warning when every override, embedding and isolate on a line is closed on the same line, as in a sanitizer test string. Trojan Source lines leave one open and stay critical.
+- `content-remote-eval` no longer matches `eval(document.body...)`, which runs the page's own DOM. Running `req.body` or `request.body` is a warning that says the code comes from an HTTP request.
+- `content-powershell-cradle` is a warning for the official Chocolatey installer command, which downloads `https://chocolatey.org/install.ps1` or `https://community.chocolatey.org/install.ps1`. Any other URL, and any `-EncodedCommand`, stays critical.
+- `pth-import` is a warning for a `.pth` file in a committed virtualenv, a `venv`, `.venv`, `.tox` or `.nox` folder or one with a `pyvenv.cfg`, unless the line runs a command, fetches or decodes something. Python only runs it when someone uses that virtualenv. The `__import__` calls in setuptools' namespace-package lines don't count.
+- `content-shady-link` skips links on comment lines and checks every link in a file, not only the first. Each domain is reported once per project, and the message counts the other files that link to it.
+- `content-download-exec` skips comment lines, `.html` and `.htm` files, files under `.github/`, and `action.yml` files. Workflows and actions run on CI runners, not on the machine of someone who clones or opens the project. A risky download later in a file is no longer hidden by a plain one before it.
+- `content-raw-ip-url` skips public DNS resolvers (`1.1.1.1`, `1.0.0.1`, `8.8.8.8`, `8.8.4.4`, `9.9.9.9`, `149.112.112.112`, `208.67.222.222`, `208.67.220.220`) and the placeholders `1.2.3.4` and `93.184.216.34`.
+- `content-hidden-code` warns only when the text after the gap looks like code: it has a code word, `(` or `=`, and doesn't start with a comment marker. A line indented within 40 characters of the line above is part of an indented block and doesn't warn. Every gap in the file is checked, so a harmless one no longer hides a critical one later.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
