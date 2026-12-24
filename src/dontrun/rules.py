@@ -108,7 +108,9 @@ _RULES: tuple[Rule, ...] = (
         "gitattributes-driver", "Git", W,
         "A .gitattributes line that assigns files to a custom driver",
         "Filter, diff and merge drivers are commands. Git runs one on checkout, diff or merge "
-        "if any config defines it.",
+        "if any config defines it. Reported only when a file in the project, such as a setup "
+        "script or a shipped .git/config, defines the driver. lfs, the built-in diff drivers "
+        "and merge=ours aren't reported.",
         "Check that no config defines the driver, or remove the line.",
     ),
     Rule(
@@ -233,7 +235,9 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "mcp-server", "AI agents", W,
         "A local MCP server in project config",
-        "An agent starts it as a program once you approve it, and on every session after that.",
+        "An agent starts it as a program once you approve it, and on every session after that. "
+        "Config in a subfolder that holds a .claude-plugin or .codex-plugin bundle, or in a "
+        "test folder, isn't reported, since agents load it only from that folder.",
         "Read the command before you approve the server.",
     ),
     Rule(
@@ -248,13 +252,17 @@ _RULES: tuple[Rule, ...] = (
         "A script npm runs on npm install",
         "preinstall, install and postinstall run as soon as you install dependencies, and are "
         "the most common npm malware trick. prepare usually just builds the package, so it's a "
-        "warning unless it looks suspicious.",
+        "warning unless it looks suspicious. A package.json that an install at the project root "
+        "doesn't run (not the root, a workspace, a file: dependency or a folder such as backend "
+        "or client) is a warning. In such a file under a test folder, only scripts that would "
+        "be critical at the root show.",
         "Install with `npm install --ignore-scripts`, or read the script first.",
     ),
     Rule(
         "npm-remote-dependency", "JavaScript", W,
         "A dependency from a git repo or URL",
-        "It skips the registry, and npm runs its install scripts.",
+        "It skips the registry, and npm runs its install scripts. Not reported in a test folder "
+        "that no workspace includes.",
         "Check where it points.",
     ),
     Rule(
@@ -298,7 +306,7 @@ _RULES: tuple[Rule, ...] = (
         "Read it, or install with `--ignore-pnpmfile`.",
     ),
     Rule(
-        "known-malicious-package", "JavaScript", C,
+        "known-malicious-package", "JavaScript", CW,
         "A dependency the GitHub Advisory Database lists as npm malware",
         "The project itself can look harmless while a server file or a build config imports "
         "a package whose only purpose is to run the attacker's code. dontrun checks "
@@ -311,7 +319,11 @@ _RULES: tuple[Rule, ...] = (
         "scoped package is skipped when the project serves its scope from another registry: "
         "a .npmrc, .yarnrc or .yarnrc.yml in the project maps the scope to a host other than "
         "registry.npmjs.org, or the lockfile downloads it from one. npmrc-registry still "
-        "reports that registry. The copy is as old as your dontrun release, so newer malware "
+        "reports that registry. Local dependencies (file:, link:, workspace: and portal: "
+        "specs, and lockfile entries that resolve to a path) and Unity package manifests, "
+        "which have a top-level unity field, are skipped. In a folder that an install at the "
+        "project root doesn't reach, the finding is a warning, except under folders such as "
+        "backend or client. The copy is as old as your dontrun release, so newer malware "
         "isn't on it. "
         "Advisory data: GitHub Advisory Database, CC-BY-4.0.",
         "Don't install the project's dependencies or run any of its scripts. Look up the "
@@ -323,7 +335,7 @@ _RULES: tuple[Rule, ...] = (
         "node-modules-shipped", "JavaScript", W,
         "Installed packages shipped with the project",
         "dontrun doesn't scan node_modules, and npm start or npm test would run the shipped "
-        "copies as they are.",
+        "copies as they are. Reported once per project, with the number of folders.",
         "Delete node_modules and install fresh.",
     ),
     # ---- Python
@@ -331,7 +343,10 @@ _RULES: tuple[Rule, ...] = (
         "setup-py", "Python", CW,
         "A setup.py",
         "pip install runs setup.py as Python. It's critical when it runs commands, fetches or "
-        "decodes code, or replaces install commands.",
+        "decodes code, or replaces install commands with its own code. A cmdclass made only of "
+        "known builders such as torch's BuildExtension is a warning. Outside the project root "
+        "and folders such as backend or server, pip runs it only when someone installs in that "
+        "folder, so it's a warning.",
         "Read it before installing.",
     ),
     Rule(
@@ -356,9 +371,10 @@ _RULES: tuple[Rule, ...] = (
         "Delete it unless you know why it's there.",
     ),
     Rule(
-        "pyproject-local-backend", "Python", C,
+        "pyproject-local-backend", "Python", CW,
         "A build backend inside the project",
-        "backend-path makes pip install run project code to build it.",
+        "backend-path makes pip install run project code to build it. A warning outside the "
+        "project root and folders such as backend or server.",
         "Read the backend before installing.",
     ),
     Rule(
@@ -376,19 +392,22 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         "hatch-build-hook", "Python", CW,
         "A hatch build hook",
-        "hatch runs build hooks, such as hatch_build.py, on pip install.",
+        "hatch runs build hooks, such as hatch_build.py, on pip install. A warning outside the "
+        "project root and folders such as backend or server.",
         "Read the hook before installing.",
     ),
     Rule(
-        "poetry-build-script", "Python", C,
+        "poetry-build-script", "Python", CW,
         "A poetry build script",
-        "poetry runs it on install and build.",
+        "poetry runs it on install and build. A warning outside the project root and folders "
+        "such as backend or server.",
         "Read the script before installing.",
     ),
     Rule(
-        "pdm-build-hook", "Python", C,
+        "pdm-build-hook", "Python", CW,
         "A pdm_build.py",
-        "pdm runs its hooks on pip install.",
+        "pdm runs its hooks on pip install. A warning outside the project root and folders such "
+        "as backend or server.",
         "Read it before installing.",
     ),
     Rule(
@@ -417,7 +436,8 @@ _RULES: tuple[Rule, ...] = (
         "direnv runs .envrc as shell code every time you cd into the folder. It asks once with "
         "`direnv allow`, and after that the file runs with no prompt. Critical when the file "
         "fetches, decodes or spawns something. A file that only uses direnv commands such as "
-        "`use flake`, `layout python` or `dotenv` and sets plain variables isn't reported.",
+        "`use flake`, `layout python` or `dotenv` and sets plain variables isn't reported. "
+        "Warnings for .envrc files in subfolders are merged into one per project.",
         "Read the file before you run `direnv allow`, or run `direnv deny` in the folder.",
     ),
     Rule(

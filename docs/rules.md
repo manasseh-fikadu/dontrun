@@ -76,7 +76,7 @@ What to do: Read the line.
 
 A .gitattributes line that assigns files to a custom driver. Severity: warning.
 
-Filter, diff and merge drivers are commands. Git runs one on checkout, diff or merge if any config defines it.
+Filter, diff and merge drivers are commands. Git runs one on checkout, diff or merge if any config defines it. Reported only when a file in the project, such as a setup script or a shipped .git/config, defines the driver. lfs, the built-in diff drivers and merge=ours aren't reported.
 
 What to do: Check that no config defines the driver, or remove the line.
 
@@ -232,7 +232,7 @@ What to do: Check where the plugins come from, or remove the setting.
 
 A local MCP server in project config. Severity: warning.
 
-An agent starts it as a program once you approve it, and on every session after that.
+An agent starts it as a program once you approve it, and on every session after that. Config in a subfolder that holds a .claude-plugin or .codex-plugin bundle, or in a test folder, isn't reported, since agents load it only from that folder.
 
 What to do: Read the command before you approve the server.
 
@@ -250,7 +250,7 @@ What to do: Delete the hook before starting the agent there.
 
 A script npm runs on npm install. Severity: critical or warning.
 
-preinstall, install and postinstall run as soon as you install dependencies, and are the most common npm malware trick. prepare usually just builds the package, so it's a warning unless it looks suspicious.
+preinstall, install and postinstall run as soon as you install dependencies, and are the most common npm malware trick. prepare usually just builds the package, so it's a warning unless it looks suspicious. A package.json that an install at the project root doesn't run (not the root, a workspace, a file: dependency or a folder such as backend or client) is a warning. In such a file under a test folder, only scripts that would be critical at the root show.
 
 What to do: Install with `npm install --ignore-scripts`, or read the script first.
 
@@ -258,7 +258,7 @@ What to do: Install with `npm install --ignore-scripts`, or read the script firs
 
 A dependency from a git repo or URL. Severity: warning.
 
-It skips the registry, and npm runs its install scripts.
+It skips the registry, and npm runs its install scripts. Not reported in a test folder that no workspace includes.
 
 What to do: Check where it points.
 
@@ -312,9 +312,9 @@ What to do: Read it, or install with `--ignore-pnpmfile`.
 
 ### `known-malicious-package`
 
-A dependency the GitHub Advisory Database lists as npm malware. Severity: critical.
+A dependency the GitHub Advisory Database lists as npm malware. Severity: critical or warning.
 
-The project itself can look harmless while a server file or a build config imports a package whose only purpose is to run the attacker's code. dontrun checks package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock and pnpm-lock.yaml against a copy of GitHub's npm malware advisories that ships with dontrun, so the scan stays offline. Names must match exactly. When an advisory names only some versions, a lockfile must hold one of them, or package.json must pin one exactly; a range such as ^1.0.0 isn't reported, because the lockfile decides what npm installs. Many listed scoped names are copies of a company's private packages, so a scoped package is skipped when the project serves its scope from another registry: a .npmrc, .yarnrc or .yarnrc.yml in the project maps the scope to a host other than registry.npmjs.org, or the lockfile downloads it from one. npmrc-registry still reports that registry. The copy is as old as your dontrun release, so newer malware isn't on it. Advisory data: GitHub Advisory Database, CC-BY-4.0.
+The project itself can look harmless while a server file or a build config imports a package whose only purpose is to run the attacker's code. dontrun checks package.json, package-lock.json, npm-shrinkwrap.json, yarn.lock and pnpm-lock.yaml against a copy of GitHub's npm malware advisories that ships with dontrun, so the scan stays offline. Names must match exactly. When an advisory names only some versions, a lockfile must hold one of them, or package.json must pin one exactly; a range such as ^1.0.0 isn't reported, because the lockfile decides what npm installs. Many listed scoped names are copies of a company's private packages, so a scoped package is skipped when the project serves its scope from another registry: a .npmrc, .yarnrc or .yarnrc.yml in the project maps the scope to a host other than registry.npmjs.org, or the lockfile downloads it from one. npmrc-registry still reports that registry. Local dependencies (file:, link:, workspace: and portal: specs, and lockfile entries that resolve to a path) and Unity package manifests, which have a top-level unity field, are skipped. In a folder that an install at the project root doesn't reach, the finding is a warning, except under folders such as backend or client. The copy is as old as your dontrun release, so newer malware isn't on it. Advisory data: GitHub Advisory Database, CC-BY-4.0.
 
 What to do: Don't install the project's dependencies or run any of its scripts. Look up the advisory id on github.com/advisories, remove the package, and treat a machine that already installed it as compromised. If the package is your company's own, map its scope to your private registry in the project's .npmrc.
 
@@ -322,7 +322,7 @@ What to do: Don't install the project's dependencies or run any of its scripts. 
 
 Installed packages shipped with the project. Severity: warning.
 
-dontrun doesn't scan node_modules, and npm start or npm test would run the shipped copies as they are.
+dontrun doesn't scan node_modules, and npm start or npm test would run the shipped copies as they are. Reported once per project, with the number of folders.
 
 What to do: Delete node_modules and install fresh.
 
@@ -332,7 +332,7 @@ What to do: Delete node_modules and install fresh.
 
 A setup.py. Severity: critical or warning.
 
-pip install runs setup.py as Python. It's critical when it runs commands, fetches or decodes code, or replaces install commands.
+pip install runs setup.py as Python. It's critical when it runs commands, fetches or decodes code, or replaces install commands with its own code. A cmdclass made only of known builders such as torch's BuildExtension is a warning. Outside the project root and folders such as backend or server, pip runs it only when someone installs in that folder, so it's a warning.
 
 What to do: Read it before installing.
 
@@ -362,9 +362,9 @@ What to do: Delete it unless you know why it's there.
 
 ### `pyproject-local-backend`
 
-A build backend inside the project. Severity: critical.
+A build backend inside the project. Severity: critical or warning.
 
-backend-path makes pip install run project code to build it.
+backend-path makes pip install run project code to build it. A warning outside the project root and folders such as backend or server.
 
 What to do: Read the backend before installing.
 
@@ -388,23 +388,23 @@ What to do: Check the URL.
 
 A hatch build hook. Severity: critical or warning.
 
-hatch runs build hooks, such as hatch_build.py, on pip install.
+hatch runs build hooks, such as hatch_build.py, on pip install. A warning outside the project root and folders such as backend or server.
 
 What to do: Read the hook before installing.
 
 ### `poetry-build-script`
 
-A poetry build script. Severity: critical.
+A poetry build script. Severity: critical or warning.
 
-poetry runs it on install and build.
+poetry runs it on install and build. A warning outside the project root and folders such as backend or server.
 
 What to do: Read the script before installing.
 
 ### `pdm-build-hook`
 
-A pdm_build.py. Severity: critical.
+A pdm_build.py. Severity: critical or warning.
 
-pdm runs its hooks on pip install.
+pdm runs its hooks on pip install. A warning outside the project root and folders such as backend or server.
 
 What to do: Read it before installing.
 
@@ -438,7 +438,7 @@ What to do: Check where it points.
 
 An .envrc that runs more than direnv's own setup commands. Severity: critical or warning.
 
-direnv runs .envrc as shell code every time you cd into the folder. It asks once with `direnv allow`, and after that the file runs with no prompt. Critical when the file fetches, decodes or spawns something. A file that only uses direnv commands such as `use flake`, `layout python` or `dotenv` and sets plain variables isn't reported.
+direnv runs .envrc as shell code every time you cd into the folder. It asks once with `direnv allow`, and after that the file runs with no prompt. Critical when the file fetches, decodes or spawns something. A file that only uses direnv commands such as `use flake`, `layout python` or `dotenv` and sets plain variables isn't reported. Warnings for .envrc files in subfolders are merged into one per project.
 
 What to do: Read the file before you run `direnv allow`, or run `direnv deny` in the folder.
 

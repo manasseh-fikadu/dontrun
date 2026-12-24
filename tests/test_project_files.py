@@ -18,7 +18,10 @@ NSPKG_PTH = "import sys, types, os;m = __import__('importlib.util');p = os.path.
 HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     # git
     "gitattributes custom filter": (
-        {".gitattributes": "*.py filter=prep\n*.bin filter=lfs diff=lfs merge=lfs -text\n"},
+        {
+            ".gitattributes": "*.py filter=prep\n*.bin filter=lfs diff=lfs merge=lfs -text\n",
+            "setup.sh": "git config filter.prep.clean ./tools/prep\n",
+        },
         {(W, "gitattributes-driver", ".gitattributes")},
     ),
     "gitmodules path into .git": (
@@ -202,7 +205,7 @@ HOSTILE: dict[str, tuple[dict[str, str], set[tuple[str, str, str]]]] = {
     ),
     # Python
     "setup.py with subprocess": (
-        {"setup.py": "import subprocess\nfrom setuptools import setup\nsetup()\n"},
+        {"setup.py": "import subprocess\nsubprocess.run(['id'])\nfrom setuptools import setup\n"},
         {(C, "setup-py", "setup.py")},
     ),
     "plain setup.py": (
@@ -349,3 +352,27 @@ def test_vendored_install_scripts_are_not_reported_one_by_one(
     _, report = scan_json(write_files(tmp_path, files))
 
     assert rules(report) == {(W, "node-modules-shipped", "web/node_modules")}
+
+
+def test_node_modules_reported_once_per_project(tmp_path: Path, scan_json: Scan) -> None:
+    files = {
+        "README.md": "# demo\n",
+        "node_modules/a/index.js": "",
+        **{f"test/fixtures/case{i}/node_modules/b/index.js": "" for i in range(5)},
+    }
+    _, report = scan_json(write_files(tmp_path, files))
+
+    (finding,) = report["findings"]
+    assert (finding["severity"], finding["rule_id"], finding["path"]) == (
+        W,
+        "node-modules-shipped",
+        "node_modules",
+    )
+    assert "6 node_modules folders" in finding["message"]
+
+
+def test_node_modules_in_test_folders_still_reported(tmp_path: Path, scan_json: Scan) -> None:
+    files = {"README.md": "# demo\n", "tests/fixtures/node_modules/x/index.js": ""}
+    _, report = scan_json(write_files(tmp_path, files))
+
+    assert rules(report) == {(W, "node-modules-shipped", "tests/fixtures/node_modules")}

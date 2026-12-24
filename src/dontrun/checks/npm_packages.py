@@ -16,6 +16,16 @@ from another registry: a `.npmrc`, `.yarnrc` or `.yarnrc.yml` in the same
 folder or a parent folder maps its scope to another host, or a lockfile there
 resolves it from another host. Only files inside the project count, never the
 user's own config.
+
+Local dependencies never come from the npm registry, so the list doesn't
+apply to them: a `file:`, `link:`, `workspace:` or `portal:` spec, a lockfile
+entry with `"link": true` or a relative `resolved`, and a yarn or pnpm entry
+resolved through one of those protocols. A package.json with a top-level
+`unity` field is a Unity package manifest, whose dependencies come from
+Unity's registry, so it is skipped too.
+
+A dependency in a folder that a project install doesn't reach (see
+`_reach.py`) is a warning that names the folder.
 """
 
 import re
@@ -37,12 +47,17 @@ from dontrun.checks._common import (
     parent,
     parse_json,
 )
+from dontrun.checks._reach import Reach
 from dontrun.finding import Finding, Severity, make_snippet
 from dontrun.tree import FileTree, read_text
 
 _DEP_FIELDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 _NPM_LOCKS = ("package-lock.json", "npm-shrinkwrap.json")
 _PUBLIC_REGISTRIES = frozenset({"registry.npmjs.org", "registry.npmjs.com", "registry.yarnpkg.com"})
+
+# Specs and resolutions that point into the project or the disk, not a registry.
+_LOCAL_PROTOCOL = re.compile(r"^(file|link|workspace|portal):")
+_LOCAL_DESCRIPTOR = re.compile(r"@(file|link|workspace|portal):")
 
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")
 _COMPARATOR = re.compile(r"(<=|>=|<|>|=)?\s*(\S+)")
@@ -123,6 +138,7 @@ def in_range(key: VersionKey, spec: str) -> bool:
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
+    reach = Reach(tree)
     manifests: list[tuple[str, str, list[Dep]]] = []
     # Folder prefix -> scopes and scoped names that come from another registry.
     private: dict[str, set[str]] = {}
@@ -155,6 +171,7 @@ def check(tree: FileTree) -> Iterator[Finding]:
             d.name for d in deps if d.name.startswith("@") and _private_host(d.resolved)
         )
     for path, text, deps in manifests:
+        reached = reach.npm_reaches(path)
         skip = _inherited(private, path)
         seen: set[tuple[str, str | None]] = set()
         for dep in deps:
@@ -167,7 +184,7 @@ def check(tree: FileTree) -> Iterator[Finding]:
             ):
                 continue
             seen.add((dep.name, dep.version))
-            yield _finding(path, text, dep.name, dep.version, dep.line, advisory)
+            yield _finding(path, text, dep, advisory, reached)
 
 
 def _inherited(private: Mapping[str, set[str]], path: str) -> set[str]:
@@ -231,19 +248,25 @@ def _yarnrc_yml_scopes(text: str) -> Iterator[str]:
             yield scope
 
 
-def _finding(
-    path: str, text: str, dep: str, version: str | None, line: int | None, advisory: Advisory
-) -> Finding:
-    which = f"every version of {dep}" if advisory.ranges is None else f"{dep}@{version}"
+def _finding(path: str, text: str, dep: "Dep", advisory: Advisory, reached: bool) -> Finding:
+    which = (
+        f"every version of {dep.name}" if advisory.ranges is None else f"{dep.name}@{dep.version}"
+    )
     ids = ", ".join(advisory.ids[:3])
-    snippet = text.splitlines()[line - 1] if line else None
+    snippet = text.splitlines()[dep.line - 1] if dep.line else None
+    where = (
+        ""
+        if reached
+        else f" It runs when someone installs inside {parent(path)}, which an install at the "
+        "project root doesn't reach."
+    )
     return Finding(
-        Severity.CRITICAL,
+        Severity.CRITICAL if reached else Severity.WARNING,
         "known-malicious-package",
         path,
         f"GitHub advisory {ids} lists {which} as npm malware. Installing or importing it "
-        "runs the attacker's code.",
-        line,
+        "runs the attacker's code." + where,
+        dep.line,
         make_snippet(snippet) if snippet else None,
     )
 
@@ -266,6 +289,14 @@ def _real_name(name: str, spec: str) -> tuple[str, str]:
     return name, spec
 
 
+def _local_resolved(resolved: str | None) -> bool:
+    """Whether a lockfile's `resolved` points at a path rather than a download."""
+    if not resolved:
+        return False
+    value = resolved.strip().strip("\"'")
+    return bool(_LOCAL_PROTOCOL.match(value)) or value.startswith(("./", "../", "/"))
+
+
 def _exact(spec: str) -> str | None:
     spec = spec.strip().removeprefix("=").strip()
     return spec if _VERSION.fullmatch(spec) else None
@@ -276,9 +307,11 @@ def _package_json(text: str) -> Iterator[Dep]:
         pkg = as_dict(parse_json(text))
     except JsonError:
         return
+    if "unity" in pkg:
+        return  # a Unity package manifest: Unity's registry, never npm
     for field in _DEP_FIELDS:
         for dep, spec in as_dict(pkg.get(field)).items():
-            if not isinstance(spec, str):
+            if not isinstance(spec, str) or _LOCAL_PROTOCOL.match(spec.strip()):
                 continue
             name, spec = _real_name(dep, spec)
             yield Dep(name, _exact(spec), find_line(text, f'"{dep}"'))
@@ -292,11 +325,14 @@ def _npm_lock(text: str) -> Iterator[Dep]:
     # lockfileVersion 2 and 3: a flat map of install paths.
     for key, value in as_dict(lock.get("packages")).items():
         entry = as_dict(value)
-        if "node_modules/" not in key:
+        if "node_modules/" not in key or entry.get("link") is True:
+            continue
+        resolved = as_str(entry.get("resolved"))
+        if _local_resolved(resolved) or _LOCAL_PROTOCOL.match(as_str(entry.get("version")) or ""):
             continue
         name = as_str(entry.get("name")) or key.rsplit("node_modules/", 1)[1]
         line = find_line(text, f'"{key}"')
-        yield Dep(name, as_str(entry.get("version")), line, as_str(entry.get("resolved")))
+        yield Dep(name, as_str(entry.get("version")), line, resolved)
     # lockfileVersion 1: nested dependencies.
     yield from _npm_lock_v1(text, as_dict(lock.get("dependencies")), 0)
 
@@ -307,6 +343,9 @@ def _npm_lock_v1(text: str, deps: dict[str, object], depth: int) -> Iterator[Dep
     for name, value in deps.items():
         entry = as_dict(value)
         version = as_str(entry.get("version")) or ""
+        if _LOCAL_PROTOCOL.match(version) or _local_resolved(as_str(entry.get("resolved"))):
+            yield from _npm_lock_v1(text, as_dict(entry.get("dependencies")), depth + 1)
+            continue
         real, version = _real_name(name, version)
         line = find_line(text, f'"{name}": {{') or find_line(text, f'"{name}"')
         yield Dep(real, version or None, line, as_str(entry.get("resolved")))
@@ -332,17 +371,22 @@ def _yarn_lock(text: str) -> Iterator[Dep]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if not line[0].isspace():
-            names = list(
-                dict.fromkeys(_descriptor_name(d) for d in line.rstrip().rstrip(":").split(","))
-            )
+            # A local descriptor (`x@file:../x`, `x@workspace:.`) isn't from a registry.
+            descriptors = [
+                d for d in line.rstrip().rstrip(":").split(",") if not _LOCAL_DESCRIPTOR.search(d)
+            ]
+            names = list(dict.fromkeys(_descriptor_name(d) for d in descriptors))
             blocks.append((names, number, {}))
             continue
-        match = re.fullmatch(r"\s+(version|resolved):?\s+\"?([^\"\s]+)\"?\s*", line)
+        match = re.fullmatch(r"\s+(version|resolved|resolution):?\s+\"?([^\"\s]+)\"?\s*", line)
         if match and blocks:
             blocks[-1][2].setdefault(match.group(1), match.group(2))
     for names, header, fields in blocks:
         version = fields.get("version")
-        if version is None:
+        resolution = fields.get("resolution", "")
+        if version is None or _LOCAL_DESCRIPTOR.search(resolution):
+            continue
+        if _local_resolved(fields.get("resolved")):
             continue
         for name in names:
             yield Dep(name, version, header, fields.get("resolved"))

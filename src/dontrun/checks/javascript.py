@@ -9,9 +9,11 @@ from dontrun.checks._common import (
     as_dict,
     basename,
     find_line,
+    is_test_path,
     parent,
     parse_json,
 )
+from dontrun.checks._reach import Reach
 from dontrun.finding import Finding, Severity, make_snippet
 from dontrun.tree import FileTree, read_text
 
@@ -52,24 +54,19 @@ _NPMRC_EXEC = {
 
 
 def check(tree: FileTree) -> Iterator[Finding]:
-    node_modules_reported: set[str] = set()
+    reach = Reach(tree)
+    # node_modules roots per project root, reported once each below.
+    shipped: dict[str, list[str]] = {}
     for path in tree.entries:
         nm = _node_modules_root(path)
         if nm is not None:
-            if nm not in node_modules_reported:
-                node_modules_reported.add(nm)
-                yield Finding(
-                    Severity.WARNING,
-                    "node-modules-shipped",
-                    nm,
-                    "the project ships installed packages. dontrun doesn't scan them, and "
-                    "npm start or npm test would run them as-is. Delete the folder and "
-                    "install fresh.",
-                )
+            found = shipped.setdefault(reach.root_of(nm), [])
+            if nm not in found:
+                found.append(nm)
             continue
         name = basename(path)
         if name == "package.json":
-            yield from _package_json(tree, path)
+            yield from _package_json(tree, path, reach)
         elif name == ".npmrc":
             yield from _npmrc(tree, path)
         elif name in (".yarnrc.yml", ".yarnrc"):
@@ -83,6 +80,32 @@ def check(tree: FileTree) -> Iterator[Finding]:
                 path,
                 "pnpm loads this file and runs its hooks on every pnpm install",
             )
+    yield from _node_modules_findings(shipped)
+
+
+def _node_modules_findings(shipped: dict[str, list[str]]) -> Iterator[Finding]:
+    """One finding per project. Test fixtures can hold hundreds of these folders.
+
+    Folders under test paths are counted too: dontrun never scans inside
+    node_modules, so this finding is the only sign that unscanned code is there.
+    """
+    for folders in shipped.values():
+        folders.sort(key=lambda f: (f.count("/"), f))
+        many = len(folders) > 1
+        yield Finding(
+            Severity.WARNING,
+            "node-modules-shipped",
+            folders[0],
+            (
+                f"the project ships installed packages in {len(folders)} node_modules "
+                "folders, this one first"
+                if many
+                else "the project ships installed packages"
+            )
+            + ". dontrun doesn't scan them, and npm start or npm test would run them as-is. "
+            + ("Delete the folders" if many else "Delete the folder")
+            + " and install fresh.",
+        )
 
 
 def _node_modules_root(path: str) -> str | None:
@@ -92,7 +115,7 @@ def _node_modules_root(path: str) -> str | None:
     return None
 
 
-def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
+def _package_json(tree: FileTree, path: str, reach: Reach) -> Iterator[Finding]:
     text = read_text(tree, path)
     if text is None:
         return
@@ -100,6 +123,12 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
         pkg = as_dict(parse_json(text))
     except JsonError:
         return  # npm refuses to install from a broken package.json
+
+    reached = reach.npm_reaches(path)
+    # A package.json in a test folder that no install reaches only drops its
+    # warnings. Anything that would be critical at the root is still shown.
+    quiet = not reached and is_test_path(path[len(reach.root_of(path)) :])
+    where = "" if reached else _outside(path)
 
     scripts = {k: v for k, v in as_dict(pkg.get("scripts")).items() if isinstance(v, str)}
     for name in (*INSTALL_SCRIPTS, *BUILD_SCRIPTS):
@@ -114,11 +143,13 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
             severity = Severity.WARNING if common else Severity.CRITICAL
         else:
             severity = Severity.WARNING
+        if severity is Severity.WARNING and quiet:
+            continue
         yield Finding(
-            severity,
+            severity if reached else Severity.WARNING,
             "npm-install-script",
             path,
-            f"npm runs the {name!r} script on npm install",
+            f"npm runs the {name!r} script on npm install{where}",
             find_line(text, f'"{name}"'),
             make_snippet(
                 script
@@ -128,17 +159,17 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
         )
 
     has_gyp = f"{parent(path)}binding.gyp" in tree.entries
-    if has_gyp and "install" not in scripts and "preinstall" not in scripts:
+    if has_gyp and "install" not in scripts and "preinstall" not in scripts and not quiet:
         yield Finding(
             Severity.WARNING,
             "npm-install-script",
             path,
-            "binding.gyp is present, so npm install runs node-gyp rebuild and compiles it",
+            "binding.gyp is present, so npm install runs node-gyp rebuild and compiles it" + where,
         )
 
     for field in _DEP_FIELDS:
         for dep, spec in as_dict(pkg.get(field)).items():
-            if not isinstance(spec, str):
+            if not isinstance(spec, str) or quiet:
                 continue
             if _REMOTE_SPEC.match(spec) or _GITHUB_SHORTHAND.match(spec):
                 yield Finding(
@@ -150,6 +181,14 @@ def _package_json(tree: FileTree, path: str) -> Iterator[Finding]:
                     find_line(text, f'"{dep}"'),
                     make_snippet(f"{dep}: {spec}"),
                 )
+
+
+def _outside(path: str) -> str:
+    folder = parent(path).rstrip("/")
+    return (
+        f" inside {folder}/. An install at the project root doesn't run it, because the "
+        "folder isn't the root, a workspace or a file: dependency"
+    )
 
 
 def _expand(scripts: dict[str, str], script: str, depth: int = 0) -> str:
